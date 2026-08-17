@@ -1,0 +1,193 @@
+@import 'tailwindcss';
+
+/* ===========================================================================
+   Tokens de cor.
+   A paleta de séries foi validada com o script de daltonismo:
+     receita #3987e5  x  despesa #e66767  ->  ΔE 19.2 (protan) / 29.0 (normal)
+   O par verde/vermelho tradicional REPROVOU (ΔE 4.1) e por isso não é usado
+   para codificar receita x despesa em gráficos.
+   =========================================================================== */
+@theme {
+  --color-plano: #0d1117;
+  --color-superficie: #161b22;
+  --color-superficie2: #1c232c;
+  --color-elevado: #232b36;
+  --color-borda: #2a3138;
+  --color-borda-forte: #3d4653;
+
+  --color-ink: #f0f6fc;
+  --color-ink2: #a9b6c4;
+  --color-mudo: #8b949e;
+  --color-grade: #232a33;
+
+  --color-receita: #3987e5;
+  --color-despesa: #e66767;
+
+  --color-ok: #0ca30c;
+  --color-atencao: #fab219;
+  --color-critico: #d03b3b;
+  --color-critico-ink: #e66767;
+
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    /* Alturas usadas para reservar espaço da navegação inferior no celular */
+    --nav-h: 4rem;
+    --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-plano);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    overscroll-behavior-y: none;
+  }
+
+  /* Números que precisam alinhar em coluna */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Campos: 16px no mobile evita o zoom automático do iOS ao focar */
+  input,
+  select,
+  textarea,
+  button {
+    font-family: inherit;
+    font-size: 16px;
+  }
+
+  input[type='date'] {
+    min-height: 2.75rem;
+  }
+  /* deixa o ícone do date picker visível no tema escuro */
+  input[type='date']::-webkit-calendar-picker-indicator {
+    filter: invert(0.7);
+    cursor: pointer;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--color-plano);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-borda-forte);
+    border-radius: 5px;
+  }
+
+  /* Foco visível e consistente (acessibilidade de teclado) */
+  :focus-visible {
+    outline: 2px solid var(--color-receita);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .cartao {
+    background: var(--color-superficie);
+    border: 1px solid var(--color-borda);
+    border-radius: 0.875rem;
+  }
+
+  .campo {
+    width: 100%;
+    background: var(--color-superficie2);
+    border: 1px solid var(--color-borda);
+    border-radius: 0.625rem;
+    padding: 0.65rem 0.75rem;
+    color: var(--color-ink);
+    min-height: 2.75rem;
+  }
+  .campo::placeholder {
+    color: var(--color-mudo);
+  }
+  .campo:focus {
+    border-color: var(--color-receita);
+    outline: none;
+    box-shadow: 0 0 0 3px rgb(57 135 229 / 0.18);
+  }
+  .campo[aria-invalid='true'] {
+    border-color: var(--color-critico);
+  }
+
+  .rotulo {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--color-ink2);
+    margin-bottom: 0.3rem;
+  }
+
+  /* Todo alvo de toque tem no mínimo 44px */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: 2.75rem;
+    padding: 0 1rem;
+    border-radius: 0.625rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: filter 0.15s, background-color 0.15s;
+    white-space: nowrap;
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn-primario {
+    background: var(--color-receita);
+    color: #04121f;
+  }
+  .btn-primario:not(:disabled):hover {
+    filter: brightness(1.1);
+  }
+  .btn-neutro {
+    background: var(--color-elevado);
+    color: var(--color-ink);
+    border-color: var(--color-borda);
+  }
+  .btn-neutro:not(:disabled):hover {
+    background: var(--color-borda);
+  }
+  .btn-perigo {
+    background: transparent;
+    color: var(--color-critico-ink);
+    border-color: var(--color-critico);
+  }
+  .btn-perigo:not(:disabled):hover {
+    background: rgb(208 59 59 / 0.14);
+  }
+  .btn-ok {
+    background: var(--color-ok);
+    color: #03170a;
+  }
+  .btn-ok:not(:disabled):hover {
+    filter: brightness(1.12);
+  }
+}

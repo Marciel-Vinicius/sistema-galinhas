@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Controle de Galinhas">
+  <rect width="512" height="512" rx="112" fill="#0d1117"/>
+  <rect x="14" y="14" width="484" height="484" rx="100" fill="none" stroke="#3987e5" stroke-opacity=".28" stroke-width="8"/>
+  <ellipse cx="256" cy="292" rx="118" ry="142" fill="#f0f6fc" stroke="#3987e5" stroke-width="14"/>
+  <ellipse cx="212" cy="240" rx="30" ry="44" fill="#3987e5" opacity=".16"/>
+  <path d="M256 176c-6-18 4-32 18-34-8 14-2 24 6 28-10 2-20 4-24 6z" fill="#e66767"/>
+  <circle cx="256" cy="168" r="12" fill="#e66767"/>
+  <circle cx="256" cy="228" r="52" fill="#3987e5"/>
+  <circle cx="238" cy="220" r="8" fill="#0d1117"/>
+  <circle cx="274" cy="220" r="8" fill="#0d1117"/>
+  <path d="M256 236l18 16-18 12-18-12z" fill="#fab219"/>
+</svg>

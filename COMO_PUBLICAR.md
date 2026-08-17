@@ -1,0 +1,160 @@
+# Como colocar o sistema no ar
+
+Tempo estimado: **20 a 30 minutos**, uma vez só. Custo: **R$ 0,00**.
+
+Você vai fazer três coisas: criar o banco de dados, publicar o site e instalar no
+celular. Não precisa saber programar — é tudo copiar, colar e clicar.
+
+---
+
+## Parte 1 — Criar o banco de dados (10 min)
+
+O banco fica no **Supabase**, que tem um plano gratuito de sobra para o tamanho da
+sua criação (500 MB — seus dados hoje ocupam menos de 1 MB).
+
+### 1.1 Criar a conta e o projeto
+
+1. Acesse **https://supabase.com** e clique em **Start your project**.
+2. Entre com o GitHub ou com e-mail e senha.
+3. Clique em **New project** e preencha:
+   - **Name:** `galinhas`
+   - **Database Password:** clique em *Generate a password* e **guarde essa senha
+     num lugar seguro**. Você provavelmente nunca vai usá-la, mas se perder não
+     tem como recuperar.
+   - **Region:** `South America (São Paulo)` — é o mais perto, fica mais rápido.
+4. Clique em **Create new project** e espere uns 2 minutos.
+
+### 1.2 Criar as tabelas
+
+1. No menu da esquerda, clique em **SQL Editor**.
+2. Clique em **New query**.
+3. Abra o arquivo **`supabase/01_schema.sql`**, copie **tudo** e cole na caixa.
+4. Clique em **Run** (ou Ctrl+Enter).
+5. Deve aparecer *Success. No rows returned*. Se aparecer erro, me avise com o
+   texto do erro.
+
+### 1.3 Trazer seus dados
+
+1. Ainda no **SQL Editor**, clique em **New query** de novo.
+2. Abra **`supabase/02_dados.sql`**, copie tudo e cole.
+3. Clique em **Run**.
+4. Para conferir, rode em uma nova query:
+
+   ```sql
+   select count(*) as lancamentos,
+          sum(valor_total) filter (where tipo='Receita') as receita,
+          sum(valor_total) filter (where tipo='Despesa') as despesa
+   from lancamentos;
+   ```
+
+   Tem que dar exatamente: **36 lançamentos, R$ 292,00 de receita e R$ 1.941,80
+   de despesa**. É o que havia no programa do computador.
+
+### 1.4 Copiar as credenciais
+
+1. Menu da esquerda → **Project Settings** (a engrenagem) → **API Keys**.
+2. Anote os dois valores:
+   - **Project URL** — algo como `https://abcdefghijklm.supabase.co`
+   - **anon public** — um texto longo começando com `eyJ...`
+
+> A chave *anon* é feita para ficar visível no navegador. Quem protege os dados é
+> o login e as regras de segurança que o `01_schema.sql` já criou. Não confunda
+> com a chave **service_role** — **essa nunca deve sair do painel do Supabase.**
+
+---
+
+## Parte 2 — Publicar o site (10 min)
+
+O site vai para o **Cloudflare Pages**, também gratuito e sem limite prático de
+acessos. É o caminho mais simples porque aceita arrastar uma pasta.
+
+### 2.1 Preencher as credenciais
+
+1. Abra a pasta **`site-publicar`** que veio junto.
+2. Abra o arquivo **`config.js`** com o Bloco de Notas.
+3. Troque os dois trechos pelos valores da parte 1.4:
+
+   ```js
+   window.GALINHAS_CONFIG = {
+     url: 'https://abcdefghijklm.supabase.co',
+     anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
+   }
+   ```
+
+4. Salve e feche.
+
+> Se preferir não mexer em arquivo, pode pular este passo: ao abrir o site pela
+> primeira vez ele mostra uma tela pedindo esses dois valores.
+
+### 2.2 Enviar a pasta
+
+1. Acesse **https://dash.cloudflare.com** e crie uma conta gratuita.
+2. No menu, vá em **Workers & Pages** → **Create** → aba **Pages** →
+   **Upload assets**.
+3. Dê o nome **`galinhas`** ao projeto.
+4. **Arraste a pasta `site-publicar` inteira** para a área indicada.
+5. Clique em **Deploy site**.
+
+Pronto. Em menos de um minuto você recebe um endereço parecido com
+**`https://galinhas.pages.dev`**. Esse é o seu sistema.
+
+### 2.3 Criar os acessos
+
+1. Abra o endereço no computador.
+2. Clique em **Criar um acesso novo**, informe seu e-mail e uma senha.
+3. Confirme o e-mail se o Supabase pedir.
+4. Repita para a segunda pessoa que vai usar (ela vê exatamente os mesmos dados).
+5. **Depois que todos os acessos estiverem criados**, volte ao Supabase em
+   **Authentication → Sign In / Providers** e **desligue** a opção
+   *Allow new users to sign up*. Assim ninguém mais consegue se cadastrar.
+
+---
+
+## Parte 3 — Instalar no celular (2 min)
+
+**Android (Chrome)**
+Abra o endereço, toque nos três pontinhos do canto e escolha
+**Instalar aplicativo** (ou *Adicionar à tela inicial*).
+
+**iPhone (Safari)**
+Abra o endereço, toque no ícone de **compartilhar** (quadrado com a seta) e
+escolha **Adicionar à Tela de Início**.
+
+O ícone fica na tela inicial e abre em tela cheia, igual a um aplicativo comum.
+
+---
+
+## Depois de publicar
+
+**Trocar as credenciais** — edite `config.js` e reenvie a pasta no Cloudflare
+(Workers & Pages → galinhas → Create deployment). Não precisa recompilar nada.
+
+**Fazer backup** — na tela **Ajustes** há dois botões: *Baixar Excel* (para
+você conferir e guardar) e *Baixar JSON* (para restaurar o banco se precisar).
+Vale baixar uma vez por mês. O Supabase também faz backup automático diário.
+
+**Se o projeto do Supabase for pausado** — o plano gratuito pausa projetos com
+mais de 7 dias sem nenhum acesso. Basta entrar no painel e clicar em *Restore*;
+nada é perdido. Usando o app pelo menos uma vez por semana, isso nunca acontece.
+
+---
+
+## Limpeza no computador
+
+O programa antigo pode ser desinstalado. Antes de apagar, vale guardar uma cópia
+de segurança do banco antigo:
+
+`C:\Users\marciel\AppData\Local\SistemaGalinhas\galinhas.db`
+
+Na pasta `Desktop\GALINHAS` estas podem ir para a lixeira — são **206 MB** de
+sobras de compilação e não têm nada de dados:
+
+- `dist\`
+- `SistemaGalinhas\dist\`
+- `SistemaGalinhas\build\`
+- `SistemaGalinhas\__pycache__\` e `SistemaGalinhas\pages\__pycache__\`
+- os arquivos soltos `10.0.0`, `3.1.0`, `3.7.0`, `5.2.2` e `6.0.0` (são registros
+  de instalação do Python que vazaram por um erro de aspas nos `.bat`)
+
+E cuidado com o `3_CORRIGIR_E_REIMPORTAR.bat`: ele **apaga o banco inteiro**. Não
+serve mais para nada — pode apagar junto.
