@@ -66,9 +66,56 @@ sua criação (500 MB — seus dados hoje ocupam menos de 1 MB).
 ## Parte 2 — Publicar o site (10 min)
 
 O site vai para o **Cloudflare Pages**, também gratuito e sem limite prático de
-acessos. É o caminho mais simples porque aceita arrastar uma pasta.
+acessos. Há dois caminhos — escolha um:
 
-### 2.1 Preencher as credenciais
+- **2A. Arrastar a pasta** — mais rápido, não precisa de nada instalado.
+- **2B. Pelo GitHub** — leva 5 minutos a mais na primeira vez, mas depois cada
+  `git push` republica o site sozinho. Como você já tem GitHub, recomendo este.
+
+---
+
+## 2B — Pelo GitHub (republicação automática)
+
+O projeto já vem como repositório Git, com o primeiro commit feito.
+
+> **Crie o repositório como PRIVADO.** Ele contém `supabase/02_dados.sql` e
+> `testes/dados-reais.json`, que são os seus lançamentos financeiros reais.
+
+1. Crie um repositório vazio e privado no GitHub, por exemplo `sistema-galinhas`.
+2. Na pasta `codigo-fonte`, rode:
+
+   ```bash
+   git remote add origin https://github.com/SEU-USUARIO/sistema-galinhas.git
+   git branch -M main
+   git push -u origin main
+   ```
+
+3. No Cloudflare: **Workers & Pages → Create → Pages → Connect to Git**,
+   autorize o GitHub e escolha o repositório.
+4. Na tela de configuração da build:
+   - **Framework preset:** `Vite`
+   - **Build command:** `npm run build`
+   - **Build output directory:** `dist`
+5. Ainda nessa tela, abra **Environment variables** e adicione as duas
+   credenciais da parte 1.4:
+
+   | Nome | Valor |
+   |---|---|
+   | `VITE_SUPABASE_URL` | `https://abcdefghijklm.supabase.co` |
+   | `VITE_SUPABASE_ANON_KEY` | `eyJhbGciOi...` |
+
+   Assim as credenciais ficam no Cloudflare e **não** no repositório — não
+   precisa editar o `config.js`.
+6. Clique em **Save and Deploy**.
+
+Daí em diante, todo `git push` para a `main` republica o site automaticamente.
+Pule para a **parte 2.3** para criar os acessos.
+
+---
+
+## 2A — Arrastando a pasta
+
+### Preencher as credenciais
 
 1. Abra a pasta **`site-publicar`** que veio junto.
 2. Abra o arquivo **`config.js`** com o Bloco de Notas.
@@ -86,7 +133,7 @@ acessos. É o caminho mais simples porque aceita arrastar uma pasta.
 > Se preferir não mexer em arquivo, pode pular este passo: ao abrir o site pela
 > primeira vez ele mostra uma tela pedindo esses dois valores.
 
-### 2.2 Enviar a pasta
+### Enviar a pasta
 
 1. Acesse **https://dash.cloudflare.com** e crie uma conta gratuita.
 2. No menu, vá em **Workers & Pages** → **Create** → aba **Pages** →
@@ -98,7 +145,9 @@ acessos. É o caminho mais simples porque aceita arrastar uma pasta.
 Pronto. Em menos de um minuto você recebe um endereço parecido com
 **`https://galinhas.pages.dev`**. Esse é o seu sistema.
 
-### 2.3 Criar os acessos
+---
+
+## 2.3 Criar os acessos (vale para os dois caminhos)
 
 1. Abra o endereço no computador.
 2. Clique em **Criar um acesso novo**, informe seu e-mail e uma senha.
