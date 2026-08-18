@@ -20,6 +20,30 @@ function limpo(v: unknown): string {
   return s.startsWith('COLE_') || s === '' ? '' : s
 }
 
+/**
+ * Normaliza a URL do projeto.
+ * O painel do Supabase mostra a URL da API já com o sufixo `/rest/v1/`
+ * (é o que aparece em Settings → Data API), mas a biblioteca acrescenta esse
+ * trecho por conta própria. Cortamos aqui para que colar do jeito que está
+ * na tela funcione.
+ */
+export function normalizarUrl(bruta: string): string {
+  let u = bruta.trim()
+  if (!u) return ''
+
+  // colou o endereço do painel? extraímos o código do projeto dele
+  const doPainel = u.match(/supabase\.com\/dashboard\/project\/([a-z0-9-]+)/i)
+  if (doPainel) return `https://${doPainel[1]}.supabase.co`
+
+  if (!/^https?:\/\//i.test(u)) u = `https://${u}`
+  try {
+    const { protocol, host } = new URL(u)
+    return `${protocol}//${host}`
+  } catch {
+    return u.replace(/\/+$/, '')
+  }
+}
+
 export function lerCredenciais(): { url: string; anonKey: string } {
   const w = typeof window !== 'undefined' ? window.GALINHAS_CONFIG : undefined
   let url = limpo(w?.url)
@@ -38,11 +62,14 @@ export function lerCredenciais(): { url: string; anonKey: string } {
       /* ignora json inválido */
     }
   }
-  return { url: url.replace(/\/+$/, ''), anonKey }
+  return { url: normalizarUrl(url), anonKey }
 }
 
 export function salvarCredenciais(url: string, anonKey: string) {
-  localStorage.setItem(CHAVE_LOCAL, JSON.stringify({ url: url.trim(), anonKey: anonKey.trim() }))
+  localStorage.setItem(
+    CHAVE_LOCAL,
+    JSON.stringify({ url: normalizarUrl(url), anonKey: anonKey.trim() }),
+  )
 }
 
 export function temCredenciais(): boolean {

@@ -97,6 +97,18 @@ estoque) e acompanhar a taxa de postura do plantel.
 
 ---
 
+## Sobre as chaves do Supabase
+
+O Supabase trocou os nomes das chaves. A que o sistema usa é a **Publishable
+key** (`sb_publishable_...`), que substituiu a antiga *anon* e é feita para ficar
+no navegador. A chave **anon** antiga (`eyJ...`) continua funcionando enquanto o
+Supabase não a aposentar.
+
+A tela de configuração **recusa** a Secret key e a service_role: coladas ali,
+ficariam expostas no site e dariam acesso total ao banco, ignorando o login.
+
+---
+
 ## Sobre as cores dos gráficos
 
 O padrão verde/vermelho para receita/despesa **foi testado e reprovado**: na

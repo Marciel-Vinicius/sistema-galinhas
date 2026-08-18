@@ -52,14 +52,52 @@ sua criação (500 MB — seus dados hoje ocupam menos de 1 MB).
 
 ### 1.4 Copiar as credenciais
 
-1. Menu da esquerda → **Project Settings** (a engrenagem) → **API Keys**.
-2. Anote os dois valores:
-   - **Project URL** — algo como `https://abcdefghijklm.supabase.co`
-   - **anon public** — um texto longo começando com `eyJ...`
+São dois valores, e eles ficam em lugares diferentes.
 
-> A chave *anon* é feita para ficar visível no navegador. Quem protege os dados é
-> o login e as regras de segurança que o `01_schema.sql` já criou. Não confunda
-> com a chave **service_role** — **essa nunca deve sair do painel do Supabase.**
+#### A chave
+
+Menu da esquerda → **Settings** → **API Keys**, aba **Publishable and secret API
+keys**. Copie a **Publishable key** — começa com `sb_publishable_`.
+
+> A tela avisa: *"Publishable keys can be safely shared publicly"*. Ela é feita
+> para ficar no navegador. Quem protege os dados é o login mais as regras de
+> segurança que o `01_schema.sql` já criou.
+
+> ⚠️ **Nunca use a Secret key** (`sb_secret_...`), logo abaixo na mesma página.
+> Ela ignora todas as regras de segurança. Se ela for parar no site, qualquer
+> pessoa lê e apaga os seus dados. O sistema recusa essa chave se você colar por
+> engano, mas o cuidado vale.
+
+*Se o seu painel ainda mostrar o formato antigo:* na aba **Legacy anon,
+service_role API keys**, use a chave **anon** (começa com `eyJ...`). Funciona
+igual — o Supabase vai aposentar esse formato até o fim de 2026.
+
+#### A URL
+
+Não fica na página de API Keys. Use o caminho que achar primeiro:
+
+1. Botão **Connect**, no topo do painel — mostra a URL e a chave juntas.
+2. Menu **Settings** → seção INTEGRATIONS → **Data API** → campo **API URL**.
+3. Ou monte pela barra de endereço do navegador: se ela mostra
+   `supabase.com/dashboard/project/`**`abcdefghijklm`**`/...`, a sua URL é
+   `https://abcdefghijklm.supabase.co`.
+
+> **Atenção ao sufixo.** A página Data API mostra a URL assim:
+> `https://abcdefghijklm.supabase.co`**`/rest/v1/`**
+>
+> O `/rest/v1/` é o caminho interno da API e a biblioteca acrescenta ele
+> sozinha. O que você precisa é só a parte da frente:
+> `https://abcdefghijklm.supabase.co`
+>
+> Se colar com o sufixo na tela de configuração do sistema, ele corta sozinho —
+> mas no `config.js` e nas variáveis do Cloudflare escreva sem.
+
+No fim você tem estes dois:
+
+```
+URL     https://abcdefghijklm.supabase.co
+Chave   sb_publishable_-pXDf5xluc3gam...
+```
 
 ---
 
@@ -102,7 +140,7 @@ O projeto já vem como repositório Git, com o primeiro commit feito.
    | Nome | Valor |
    |---|---|
    | `VITE_SUPABASE_URL` | `https://abcdefghijklm.supabase.co` |
-   | `VITE_SUPABASE_ANON_KEY` | `eyJhbGciOi...` |
+   | `VITE_SUPABASE_ANON_KEY` | `sb_publishable_...` |
 
    Assim as credenciais ficam no Cloudflare e **não** no repositório — não
    precisa editar o `config.js`.
@@ -124,7 +162,7 @@ Pule para a **parte 2.3** para criar os acessos.
    ```js
    window.GALINHAS_CONFIG = {
      url: 'https://abcdefghijklm.supabase.co',
-     anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
+     anonKey: 'sb_publishable_-pXDf5xluc3gam...',
    }
    ```
 
@@ -177,6 +215,7 @@ O ícone fica na tela inicial e abre em tela cheia, igual a um aplicativo comum.
 
 **Trocar as credenciais** — edite `config.js` e reenvie a pasta no Cloudflare
 (Workers & Pages → galinhas → Create deployment). Não precisa recompilar nada.
+Se publicou pelo GitHub, mude as variáveis de ambiente no Cloudflare.
 
 **Fazer backup** — na tela **Ajustes** há dois botões: *Baixar Excel* (para
 você conferir e guardar) e *Baixar JSON* (para restaurar o banco se precisar).

@@ -158,5 +158,18 @@ export function sb() {
 export const temCredenciais = () => true
 export const lerCredenciais = () => ({ url: 'https://demo.supabase.co', anonKey: 'demo' })
 export const salvarCredenciais = () => {}
+export function normalizarUrl(bruta: string): string {
+  let u = bruta.trim()
+  if (!u) return ''
+  const doPainel = u.match(/supabase\.com\/dashboard\/project\/([a-z0-9-]+)/i)
+  if (doPainel) return `https://${doPainel[1]}.supabase.co`
+  if (!/^https?:\/\//i.test(u)) u = `https://${u}`
+  try {
+    const { protocol, host } = new URL(u)
+    return `${protocol}//${host}`
+  } catch {
+    return u.replace(/\/+$/, '')
+  }
+}
 export const mensagemErro = (e: unknown) => (e as { message?: string })?.message ?? String(e)
 export const HOJE = hoje()
