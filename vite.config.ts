@@ -14,15 +14,21 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // O exceljs (~940 kB) só é usado ao exportar planilha. Fora do
         // precache ele não pesa na primeira abertura no celular.
-        globIgnores: ['**/exceljs*.js'],
+        //
+        // config.js PRECISA ficar de fora do precache. Estava dentro, porque
+        // o padrão `**/*.js` acima também o pegava — e o precache é consultado
+        // ANTES do runtimeCaching, então a regra "NetworkFirst" abaixo nunca
+        // chegava a valer. Consequência: editar config.js na Cloudflare depois
+        // de publicar não surtia efeito nenhum em quem já tinha o aplicativo
+        // instalado, o oposto do que o próprio arquivo promete.
+        globIgnores: ['**/exceljs*.js', '**/config.js'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-        // config.js nunca é cacheado: assim trocar as credenciais tem efeito imediato
         navigateFallbackDenylist: [/^\/config\.js$/],
         runtimeCaching: [
           {
             urlPattern: /\/config\.js$/,
             handler: 'NetworkFirst',
-            options: { cacheName: 'config' },
+            options: { cacheName: 'config', networkTimeoutSeconds: 5 },
           },
         ],
       },

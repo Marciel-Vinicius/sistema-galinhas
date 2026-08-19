@@ -33,7 +33,20 @@ sua criação (500 MB — seus dados hoje ocupam menos de 1 MB).
 5. Deve aparecer *Success. No rows returned*. Se aparecer erro, me avise com o
    texto do erro.
 
-### 1.3 Trazer seus dados
+### 1.3 Aplicar as melhorias do banco
+
+1. **New query** de novo.
+2. Abra **`supabase/03_melhorias.sql`**, copie tudo e cole.
+3. **Run**.
+
+Este arquivo **não apaga nada** e pode ser executado quantas vezes for preciso.
+Ele instala a soma da coleta de ovos dentro do banco, os índices que faltavam e
+a recusa de datas no futuro.
+
+> Se o seu sistema já está no ar, rode **só este arquivo**. Não rode o
+> `01_schema.sql` de novo: ele começa apagando todas as tabelas.
+
+### 1.4 Trazer seus dados
 
 1. Ainda no **SQL Editor**, clique em **New query** de novo.
 2. Abra **`supabase/02_dados.sql`**, copie tudo e cole.
@@ -50,7 +63,7 @@ sua criação (500 MB — seus dados hoje ocupam menos de 1 MB).
    Tem que dar exatamente: **36 lançamentos, R$ 292,00 de receita e R$ 1.941,80
    de despesa**. É o que havia no programa do computador.
 
-### 1.4 Copiar as credenciais
+### 1.5 Copiar as credenciais
 
 São dois valores, e eles ficam em lugares diferentes.
 
@@ -135,7 +148,7 @@ O projeto já vem como repositório Git, com o primeiro commit feito.
    - **Build command:** `npm run build`
    - **Build output directory:** `dist`
 5. Ainda nessa tela, abra **Environment variables** e adicione as duas
-   credenciais da parte 1.4:
+   credenciais da parte 1.5:
 
    | Nome | Valor |
    |---|---|
@@ -157,7 +170,7 @@ Pule para a **parte 2.3** para criar os acessos.
 
 1. Abra a pasta **`site-publicar`** que veio junto.
 2. Abra o arquivo **`config.js`** com o Bloco de Notas.
-3. Troque os dois trechos pelos valores da parte 1.4:
+3. Troque os dois trechos pelos valores da parte 1.5:
 
    ```js
    window.GALINHAS_CONFIG = {
@@ -188,10 +201,14 @@ Pronto. Em menos de um minuto você recebe um endereço parecido com
 ## 2.3 Criar os acessos (vale para os dois caminhos)
 
 1. Abra o endereço no computador.
-2. Clique em **Criar um acesso novo**, informe seu e-mail e uma senha.
-3. Confirme o e-mail se o Supabase pedir.
-4. Repita para a segunda pessoa que vai usar (ela vê exatamente os mesmos dados).
-5. **Depois que todos os acessos estiverem criados**, volte ao Supabase em
+2. **Toque três vezes no título "Controle de Galinhas"** para aparecer o link
+   *Criar um acesso novo*. Ele fica escondido de propósito: as regras de
+   segurança do banco liberam tudo para qualquer usuário autenticado, então um
+   botão de cadastro à vista, num site público, seria um convite para estranhos.
+3. Clique em **Criar um acesso novo**, informe seu e-mail e uma senha.
+4. Confirme o e-mail se o Supabase pedir.
+5. Repita para a segunda pessoa que vai usar (ela vê exatamente os mesmos dados).
+6. **Depois que todos os acessos estiverem criados**, volte ao Supabase em
    **Authentication → Sign In / Providers** e **desligue** a opção
    *Allow new users to sign up*. Assim ninguém mais consegue se cadastrar.
 

@@ -2,15 +2,25 @@ import { useMemo, useState } from 'react'
 import { gravar, useDados } from '../lib/dados'
 import { mensagemErro } from '../lib/supabase'
 import { alertasSaude, type AlertaSaude } from '../lib/calculos'
-import { classes, dataBR, dataValida, dinheiro, hojeISO, paraNumero } from '../lib/formato'
+import {
+  classes,
+  dataBR,
+  dataNoFuturo,
+  dataValida,
+  dinheiro,
+  hojeISO,
+  paraCampoMoeda,
+  paraNumero,
+} from '../lib/formato'
 import { TIPOS_SAUDE, type Saude as TSaude } from '../lib/tipos'
-import { ItemLista, Lista } from '../componentes/Cartoes'
+import { BotaoIcone, ItemLista, Lista } from '../componentes/Cartoes'
 import {
   Abas,
   AreaTexto,
   Aviso,
   BotaoFlutuante,
   Cabecalho,
+  CampoNumero,
   Modal,
   Selecao,
   Selo,
@@ -169,6 +179,12 @@ export default function Saude() {
                 setEditando(r)
                 setAberto(true)
               }}
+              rotulo={`Editar ${r.produto || r.tipo}`}
+              acoes={
+                <BotaoIcone rotulo="Excluir" tom="perigo" aoClicar={() => void excluir(r)}>
+                  <IconeLixeira tamanho={16} />
+                </BotaoIcone>
+              }
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -191,20 +207,8 @@ export default function Saude() {
                   {r.custo != null && (
                     <p className="font-semibold text-ink tabular">{dinheiro(Number(r.custo))}</p>
                   )}
-                  <div className="flex justify-end gap-1 mt-1">
-                    <span className="grid h-7 w-7 place-items-center rounded-lg text-mudo">
-                      <IconeLapis tamanho={14} />
-                    </span>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void excluir(r)
-                      }}
-                      aria-label="Excluir"
-                      className="grid h-7 w-7 place-items-center rounded-lg text-mudo hover:bg-critico/15 hover:text-critico-ink"
-                    >
-                      <IconeLixeira tamanho={14} />
-                    </button>
+                  <div className="flex justify-end gap-1 mt-1 text-mudo">
+                    <IconeLapis tamanho={14} />
                   </div>
                 </div>
               </div>
@@ -256,7 +260,8 @@ function FormSaude({
   const [produto, setProduto] = useState(inicial?.produto ?? '')
   const [loteId, setLoteId] = useState(inicial?.lote_id ? String(inicial.lote_id) : '')
   const [aves, setAves] = useState(inicial?.quantidade_aves != null ? String(inicial.quantidade_aves) : '')
-  const [custo, setCusto] = useState(inicial?.custo != null ? String(inicial.custo) : '')
+  // paraCampoMoeda, não String(): String(50.5) = "50.5" e ao salvar virava 505
+  const [custo, setCusto] = useState(paraCampoMoeda(inicial?.custo))
   const [prox, setProx] = useState(inicial?.proxima_aplicacao ?? '')
   const [obs, setObs] = useState(inicial?.observacoes ?? '')
   const [erros, setErros] = useState<Record<string, string>>({})
@@ -264,8 +269,12 @@ function FormSaude({
   const [salvando, setSalvando] = useState(false)
 
   async function salvar() {
+    if (salvando) return
     const e: Record<string, string> = {}
     if (!dataValida(data)) e.data = 'Informe uma data válida.'
+    else if (dataNoFuturo(data)) e.data = 'A data não pode ser no futuro.'
+    const c = paraNumero(custo)
+    if (custo.trim() && (c == null || c < 0)) e.custo = 'Custo inválido.'
     if (prox && !dataValida(prox)) e.prox = 'Data da próxima aplicação inválida.'
     if (prox && dataValida(prox) && prox < data) e.prox = 'A próxima aplicação não pode ser antes da atual.'
     setErros(e)
@@ -316,6 +325,7 @@ function FormSaude({
           <Texto
             rotulo="Data"
             type="date"
+            max={hojeISO()}
             value={data}
             onChange={(e) => setData(e.target.value)}
             erro={erros.data}
@@ -345,12 +355,14 @@ function FormSaude({
             value={aves}
             onChange={(e) => setAves(e.target.value.replace(/[^\d]/g, ''))}
           />
-          <Texto
+          <CampoNumero
             rotulo="Custo total"
-            inputMode="decimal"
-            value={custo}
-            onChange={(e) => setCusto(e.target.value)}
+            valor={custo}
+            aoMudar={setCusto}
+            moeda
+            prefixo="R$"
             placeholder="50,00"
+            erro={erros.custo}
           />
         </div>
         <Texto

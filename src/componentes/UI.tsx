@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { classes } from '../lib/formato'
+import { classes, dinheiro, paraCampo, paraCampoMoeda, paraNumero, quantidade } from '../lib/formato'
 import { IconeAlerta, IconeCheck, IconeX } from './Icones'
 
 /* ─── Cabeçalho de página ──────────────────────────────────────────────── */
@@ -62,10 +62,10 @@ export function Aviso({
   children: ReactNode
 }) {
   const estilo = {
-    atencao: 'border-atencao/45 bg-atencao/10 text-atencao',
+    atencao: 'border-atencao/45 bg-atencao/10 text-atencao-ink',
     erro: 'border-critico/50 bg-critico/10 text-critico-ink',
-    ok: 'border-ok/45 bg-ok/10 text-ok',
-    info: 'border-receita/45 bg-receita/10 text-receita',
+    ok: 'border-ok/45 bg-ok/10 text-ok-ink',
+    info: 'border-receita/45 bg-receita/10 text-receita-ink',
   }[tom]
   return (
     <div className={classes('flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm', estilo)}>
@@ -87,11 +87,11 @@ export function Selo({
   children: ReactNode
 }) {
   const estilo = {
-    ok: 'bg-ok/15 text-ok border-ok/35',
-    atencao: 'bg-atencao/15 text-atencao border-atencao/35',
+    ok: 'bg-ok/15 text-ok-ink border-ok/35',
+    atencao: 'bg-atencao/15 text-atencao-ink border-atencao/35',
     critico: 'bg-critico/15 text-critico-ink border-critico/40',
     neutro: 'bg-elevado text-ink2 border-borda',
-    receita: 'bg-receita/15 text-receita border-receita/35',
+    receita: 'bg-receita/15 text-receita-ink border-receita/35',
   }[tom]
   return (
     <span
@@ -114,6 +114,28 @@ interface CampoBase {
   obrigatorio?: boolean
 }
 
+/**
+ * Mensagem abaixo do campo. Fica sempre ligada ao input por `aria-describedby`
+ * — antes o texto do erro era um <p> solto que o leitor de tela nunca lia.
+ */
+function Mensagem({ id, erro, dica }: { id: string; erro?: string | null; dica?: ReactNode }) {
+  if (erro) {
+    return (
+      <p id={id} role="alert" className="text-xs text-critico-ink mt-1">
+        {erro}
+      </p>
+    )
+  }
+  if (dica) {
+    return (
+      <p id={id} className="text-xs text-mudo mt-1">
+        {dica}
+      </p>
+    )
+  }
+  return null
+}
+
 export function Texto({
   rotulo,
   erro,
@@ -122,18 +144,22 @@ export function Texto({
   ...props
 }: CampoBase & React.InputHTMLAttributes<HTMLInputElement>) {
   const id = useId()
+  const idMsg = `${id}-msg`
   return (
     <div>
       <label className="rotulo" htmlFor={id}>
         {rotulo}
         {obrigatorio && <span className="text-critico-ink"> *</span>}
       </label>
-      <input id={id} className="campo" aria-invalid={erro ? 'true' : undefined} {...props} />
-      {erro ? (
-        <p className="text-xs text-critico-ink mt-1">{erro}</p>
-      ) : dica ? (
-        <p className="text-xs text-mudo mt-1">{dica}</p>
-      ) : null}
+      <input
+        id={id}
+        className="campo"
+        aria-invalid={erro ? 'true' : undefined}
+        aria-required={obrigatorio || undefined}
+        aria-describedby={erro || dica ? idMsg : undefined}
+        {...props}
+      />
+      <Mensagem id={idMsg} erro={erro} dica={dica} />
     </div>
   )
 }
@@ -145,17 +171,135 @@ export function AreaTexto({
   ...props
 }: CampoBase & React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   const id = useId()
+  const idMsg = `${id}-msg`
   return (
     <div>
       <label className="rotulo" htmlFor={id}>
         {rotulo}
       </label>
-      <textarea id={id} rows={2} className="campo resize-y" {...props} />
-      {erro ? (
-        <p className="text-xs text-critico-ink mt-1">{erro}</p>
-      ) : dica ? (
-        <p className="text-xs text-mudo mt-1">{dica}</p>
-      ) : null}
+      <textarea
+        id={id}
+        rows={2}
+        className="campo resize-y"
+        aria-invalid={erro ? 'true' : undefined}
+        aria-describedby={erro || dica ? idMsg : undefined}
+        {...props}
+      />
+      <Mensagem id={idMsg} erro={erro} dica={dica} />
+    </div>
+  )
+}
+
+/* ─── Campo numérico ───────────────────────────────────────────────────────
+   Todo número digitado no sistema passa por aqui. Motivo: era exatamente na
+   digitação de valor que o sistema errava — "8.00" virava 800. Agora:
+
+   - só entram dígitos, vírgula, ponto e sinal;
+   - o campo mostra na hora como o número foi ENTENDIDO ("= R$ 8,50"), então
+     um mal-entendido aparece antes de salvar, não depois;
+   - ao sair do campo o texto é reescrito no padrão brasileiro, para o que
+     está na tela ser exatamente o que vai para o banco.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+export function CampoNumero({
+  rotulo,
+  erro,
+  dica,
+  obrigatorio,
+  valor,
+  aoMudar,
+  moeda = false,
+  sufixo,
+  prefixo,
+  destaque = false,
+  casas = 3,
+  semPrevia = false,
+  ...props
+}: CampoBase & {
+  valor: string
+  /**
+   * `digitado` é falso quando a mudança veio da normalização ao sair do
+   * campo. Sem essa distinção, apenas ENTRAR e SAIR de "Quantidade" fazia o
+   * formulário achar que o usuário tinha digitado algo e reativava o cálculo
+   * automático, apagando um total escrito à mão.
+   */
+  aoMudar: (v: string, digitado: boolean) => void
+  /** Formata a prévia como dinheiro e normaliza com 2 casas ao sair. */
+  moeda?: boolean
+  /** Texto depois do número na prévia: "kg", "dz"… */
+  sufixo?: string
+  /** Símbolo dentro do campo, à esquerda. */
+  prefixo?: string
+  destaque?: boolean
+  casas?: number
+  semPrevia?: boolean
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'prefix'>) {
+  const id = useId()
+  const idMsg = `${id}-msg`
+  const n = paraNumero(valor)
+  const invalido = valor.trim() !== '' && n === null
+
+  const previa =
+    semPrevia || valor.trim() === '' || n === null
+      ? null
+      : moeda
+        ? dinheiro(n)
+        : `${quantidade(n)}${sufixo ? ` ${sufixo}` : ''}`
+
+  const mensagem = erro ?? (invalido ? 'Número inválido. Use vírgula: 8,50' : undefined)
+
+  return (
+    <div>
+      <label className="rotulo" htmlFor={id}>
+        {rotulo}
+        {obrigatorio && <span className="text-critico-ink"> *</span>}
+      </label>
+      <div className="relative">
+        {prefixo && (
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-mudo text-sm pointer-events-none">
+            {prefixo}
+          </span>
+        )}
+        <input
+          id={id}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          className={classes(
+            'campo',
+            prefixo && 'pl-9',
+            destaque && 'text-lg font-bold',
+          )}
+          value={valor}
+          aria-invalid={mensagem ? 'true' : undefined}
+          aria-required={obrigatorio || undefined}
+          aria-describedby={mensagem || dica || previa ? idMsg : undefined}
+          onChange={(e) => {
+            // deixa passar só o que pode fazer parte de um número
+            const limpo = e.target.value.replace(/[^\d.,-]/g, '')
+            aoMudar(limpo, true)
+          }}
+          onBlur={(e) => {
+            const v = paraNumero(e.target.value)
+            if (v !== null) {
+              const normalizado = moeda ? paraCampoMoeda(v) : paraCampo(v, casas)
+              // só avisa quando o texto REALMENTE muda
+              if (normalizado !== e.target.value) aoMudar(normalizado, false)
+            }
+            props.onBlur?.(e)
+          }}
+          {...props}
+        />
+      </div>
+      {mensagem ? (
+        <Mensagem id={idMsg} erro={mensagem} />
+      ) : (
+        <p id={idMsg} className="text-xs text-mudo mt-1">
+          {previa && <span className="text-ink2 font-medium">= {previa}</span>}
+          {previa && dica ? ' · ' : ''}
+          {dica}
+        </p>
+      )}
     </div>
   )
 }
@@ -173,6 +317,7 @@ export function Selecao({
   vazio?: string
 } & React.SelectHTMLAttributes<HTMLSelectElement>) {
   const id = useId()
+  const idMsg = `${id}-msg`
   const lista = opcoes.map((o) => (typeof o === 'string' ? { valor: o, texto: o } : o))
   return (
     <div>
@@ -180,7 +325,14 @@ export function Selecao({
         {rotulo}
         {obrigatorio && <span className="text-critico-ink"> *</span>}
       </label>
-      <select id={id} className="campo" aria-invalid={erro ? 'true' : undefined} {...props}>
+      <select
+        id={id}
+        className="campo"
+        aria-invalid={erro ? 'true' : undefined}
+        aria-required={obrigatorio || undefined}
+        aria-describedby={erro || dica ? idMsg : undefined}
+        {...props}
+      >
         {vazio !== undefined && <option value="">{vazio}</option>}
         {lista.map((o) => (
           <option key={o.valor} value={o.valor}>
@@ -188,11 +340,7 @@ export function Selecao({
           </option>
         ))}
       </select>
-      {erro ? (
-        <p className="text-xs text-critico-ink mt-1">{erro}</p>
-      ) : dica ? (
-        <p className="text-xs text-mudo mt-1">{dica}</p>
-      ) : null}
+      <Mensagem id={idMsg} erro={erro} dica={dica} />
     </div>
   )
 }
@@ -237,7 +385,12 @@ export function Interruptor({
   )
 }
 
-/* ─── Modal: folha deslizante no celular, diálogo no desktop ───────────── */
+/* ─── Modal: folha deslizante no celular, diálogo no desktop ─────────────
+   Pilha de diálogos abertos. Quando um confirma sobre outro (excluir um
+   lançamento, por exemplo), os DOIS prendiam o Tab ao mesmo tempo e o foco
+   ficava preso no "X" do de cima — quem usa teclado não conseguia chegar no
+   botão Excluir. Só o diálogo do topo trata as teclas. */
+const pilhaDialogos: symbol[] = []
 
 export function Modal({
   aberto,
@@ -255,28 +408,76 @@ export function Modal({
   largura?: 'md' | 'lg'
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  // guarda o callback em ref: antes ele estava nas dependências do efeito e
+  // qualquer re-render da página re-executava o autofoco, jogando o cursor
+  // de volta para o primeiro campo no meio da digitação.
+  const fechar = useRef(aoFechar)
+  fechar.current = aoFechar
 
   useEffect(() => {
     if (!aberto) return
+    const meu = Symbol('dialogo')
+    pilhaDialogos.push(meu)
+    const noTopo = () => pilhaDialogos[pilhaDialogos.length - 1] === meu
+
     const antes = document.body.style.overflow
+    const focoAnterior = document.activeElement as HTMLElement | null
     document.body.style.overflow = 'hidden'
+
+    const focaveis = () =>
+      Array.from(
+        ref.current?.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement)
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') aoFechar()
+      if (!noTopo()) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        fechar.current()
+        return
+      }
+      // Tab preso dentro do diálogo: sem isso o foco escapava para a página
+      // atrás da cortina e o leitor de tela lia a lista de trás.
+      if (e.key !== 'Tab') return
+      const lista = focaveis()
+      if (lista.length === 0) return
+      const primeiro = lista[0]
+      const ultimo = lista[lista.length - 1]
+      const ativo = document.activeElement as HTMLElement | null
+      if (!ref.current?.contains(ativo)) {
+        e.preventDefault()
+        primeiro.focus()
+      } else if (e.shiftKey && ativo === primeiro) {
+        e.preventDefault()
+        ultimo.focus()
+      } else if (!e.shiftKey && ativo === ultimo) {
+        e.preventDefault()
+        primeiro.focus()
+      }
     }
     document.addEventListener('keydown', onKey)
+
     // foca o primeiro campo — no desktop agiliza, no celular evita salto de layout
     const tid = setTimeout(() => {
-      const alvo = ref.current?.querySelector<HTMLElement>(
-        'input:not([type=hidden]), select, textarea',
-      )
-      if (alvo && window.matchMedia('(min-width: 768px)').matches) alvo.focus()
+      if (noTopo() && window.matchMedia('(min-width: 768px)').matches) {
+        focaveis()
+          .find((el) => el.tagName !== 'BUTTON')
+          ?.focus()
+      }
     }, 60)
+
     return () => {
+      const i = pilhaDialogos.indexOf(meu)
+      if (i >= 0) pilhaDialogos.splice(i, 1)
       document.body.style.overflow = antes
       document.removeEventListener('keydown', onKey)
       clearTimeout(tid)
+      // devolve o foco a quem abriu o diálogo
+      if (focoAnterior && document.contains(focoAnterior)) focoAnterior.focus()
     }
-  }, [aberto, aoFechar])
+  }, [aberto])
 
   if (!aberto) return null
 
@@ -310,7 +511,7 @@ export function Modal({
             type="button"
             onClick={aoFechar}
             aria-label="Fechar"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-mudo hover:bg-elevado hover:text-ink"
+            className="grid h-11 w-11 -mr-2 shrink-0 place-items-center rounded-lg text-mudo hover:bg-elevado hover:text-ink"
           >
             <IconeX tamanho={18} />
           </button>
@@ -392,24 +593,34 @@ export function useConfirmar() {
 
 /* ─── Aviso flutuante ──────────────────────────────────────────────────── */
 
+export interface AcaoToast {
+  rotulo: string
+  aoClicar: () => void | Promise<void>
+}
+
 export function Toast({
   mensagem,
   tom = 'ok',
+  acao,
   aoFechar,
 }: {
   mensagem: string
   tom?: 'ok' | 'erro'
+  acao?: AcaoToast
   aoFechar: () => void
 }) {
+  const fechar = useRef(aoFechar)
+  fechar.current = aoFechar
+
   useEffect(() => {
-    const t = setTimeout(aoFechar, tom === 'erro' ? 6000 : 3200)
+    // com botão de desfazer o aviso fica mais tempo na tela
+    const ms = tom === 'erro' ? 7000 : acao ? 8000 : 3200
+    const t = setTimeout(() => fechar.current(), ms)
     return () => clearTimeout(t)
-  }, [aoFechar, tom])
+  }, [tom, acao])
 
   return createPortal(
     <div
-      role="status"
-      aria-live="polite"
       className="fixed inset-x-3 z-[60] sm:left-auto sm:right-4 sm:w-96"
       style={{ bottom: 'calc(var(--nav-h) + var(--safe-b) + 0.75rem)' }}
     >
@@ -417,19 +628,31 @@ export function Toast({
         className={classes(
           'flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm shadow-xl',
           tom === 'ok'
-            ? 'border-ok/45 bg-[#0e2417] text-ok'
+            ? 'border-ok/45 bg-[#0e2417] text-ok-ink'
             : 'border-critico/50 bg-[#2a1416] text-critico-ink',
         )}
       >
         <span className="mt-0.5 shrink-0">
           {tom === 'ok' ? <IconeCheck tamanho={17} /> : <IconeAlerta tamanho={17} />}
         </span>
-        <span className="min-w-0 grow">{mensagem}</span>
+        <span className="min-w-0 grow leading-snug">{mensagem}</span>
+        {acao && (
+          <button
+            type="button"
+            onClick={() => {
+              void acao.aoClicar()
+              fechar.current()
+            }}
+            className="shrink-0 rounded-lg border border-current/40 px-2.5 min-h-9 text-xs font-semibold hover:bg-white/10"
+          >
+            {acao.rotulo}
+          </button>
+        )}
         <button
           type="button"
           onClick={aoFechar}
           aria-label="Fechar aviso"
-          className="shrink-0 opacity-70 hover:opacity-100"
+          className="grid h-9 w-9 -mr-2 -mt-1 shrink-0 place-items-center rounded-lg opacity-70 hover:opacity-100"
         >
           <IconeX tamanho={15} />
         </button>
@@ -439,12 +662,47 @@ export function Toast({
   )
 }
 
+/**
+ * Região viva permanente. Um `aria-live` que nasce junto com o texto costuma
+ * não ser anunciado — por isso a região existe sempre, vazia, e só o conteúdo
+ * muda.
+ */
+export function RegiaoAvisos({ texto }: { texto: string }) {
+  return (
+    <div aria-live="polite" role="status" className="sr-only">
+      {texto}
+    </div>
+  )
+}
+
 export function useToast() {
-  const [t, setT] = useState<{ msg: string; tom: 'ok' | 'erro' } | null>(null)
+  const [t, setT] = useState<{
+    id: number
+    msg: string
+    tom: 'ok' | 'erro'
+    acao?: AcaoToast
+  } | null>(null)
+  const seq = useRef(0)
   return {
-    sucesso: (msg: string) => setT({ msg, tom: 'ok' }),
-    erro: (msg: string) => setT({ msg, tom: 'erro' }),
-    elemento: t ? <Toast mensagem={t.msg} tom={t.tom} aoFechar={() => setT(null)} /> : null,
+    sucesso: (msg: string, acao?: AcaoToast) => setT({ id: ++seq.current, msg, tom: 'ok', acao }),
+    erro: (msg: string) => setT({ id: ++seq.current, msg, tom: 'erro' }),
+    elemento: (
+      <>
+        <RegiaoAvisos texto={t?.msg ?? ''} />
+        {t && (
+          /* a chave muda a cada aviso: sem isso, um segundo aviso do mesmo
+             tom reaproveitava o componente e herdava o tempo do anterior,
+             sumindo quase na hora */
+          <Toast
+            key={t.id}
+            mensagem={t.msg}
+            tom={t.tom}
+            acao={t.acao}
+            aoFechar={() => setT((a) => (a && a.id === t.id ? null : a))}
+          />
+        )}
+      </>
+    ),
   }
 }
 
@@ -471,7 +729,7 @@ export function Abas<T extends string>({
           aria-selected={valor === a.id}
           onClick={() => aoMudar(a.id)}
           className={classes(
-            'flex-1 min-w-fit whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+            'flex-1 min-w-fit min-h-11 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors',
             valor === a.id ? 'bg-elevado text-ink' : 'text-mudo hover:text-ink2',
           )}
         >

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import type { AnaliseDuzia } from '../lib/calculos'
+import { MINIMO_DUZIAS_CONFIAVEL, type AnaliseDuzia, type RacaoPorDuzia } from '../lib/calculos'
 import { classes, dataBR, dinheiro, numero } from '../lib/formato'
 import { IconeAlerta, IconeCheck, IconeSeta } from './Icones'
 
@@ -12,11 +12,14 @@ export function PainelDuzia({
   a,
   titulo,
   periodo,
+  racao,
   compacto = false,
 }: {
   a: AnaliseDuzia
   titulo?: string
   periodo?: string
+  /** Consumo de ração no mesmo período, quando houver saída de estoque. */
+  racao?: RacaoPorDuzia
   compacto?: boolean
 }) {
   const semDados = a.custoPorDuzia == null || a.precoMedio == null
@@ -33,7 +36,7 @@ export function PainelDuzia({
         {!compacto && (
           <Link
             to="/relatorios"
-            className="flex shrink-0 items-center gap-1 -my-2 min-h-9 py-2 pl-3 text-xs font-medium text-receita hover:underline"
+            className="flex shrink-0 items-center gap-1 -my-2 min-h-11 py-2 pl-3 text-xs font-medium text-receita-ink hover:underline"
           >
             Detalhes <IconeSeta tamanho={13} />
           </Link>
@@ -62,7 +65,7 @@ export function PainelDuzia({
             className={classes(
               'mt-3 flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm',
               a.margem! >= 0
-                ? 'border-ok/40 bg-ok/10 text-ok'
+                ? 'border-ok/40 bg-ok/10 text-ok-ink'
                 : 'border-critico/45 bg-critico/10 text-critico-ink',
             )}
           >
@@ -103,11 +106,59 @@ export function PainelDuzia({
           )}
 
           {a.vendasSemConversao > 0 && (
-            <p className="mt-2 text-xs text-atencao">
+            <p className="mt-2 text-xs text-atencao-ink">
               {a.vendasSemConversao}{' '}
               {a.vendasSemConversao === 1 ? 'venda ficou de fora' : 'vendas ficaram de fora'} do
-              cálculo por estar em unidade que não converte em dúzia.
+              cálculo ({dinheiro(a.receitaSemConversao)}) por estar em unidade que não converte em
+              dúzia — o custo por dúzia sai mais alto do que o real por causa disso.
             </p>
+          )}
+
+          {!a.confiavel && (
+            <p className="mt-2 text-xs text-mudo">
+              Atenção: só {numero(a.duziasVendidas, 1)}{' '}
+              {a.duziasVendidas === 1 ? 'dúzia vendida' : 'dúzias vendidas'} no período. Com menos
+              de {MINIMO_DUZIAS_CONFIAVEL}, todo o custo fixo recai sobre pouquíssimas dúzias e o
+              valor acima não serve para decidir preço.
+            </p>
+          )}
+
+          {/* ─── Ração: o custo que manda numa criação de poedeiras ─── */}
+          {racao && (racao.kgPorDuzia != null || racao.custoRacaoPorDuzia != null) && (
+            <div className="mt-3 rounded-xl border border-borda bg-superficie2/50 px-3 py-2.5">
+              <p className="text-xs font-semibold text-ink2">Ração</p>
+              <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                {racao.custoRacaoPorDuzia != null && (
+                  <Linha rotulo="R$ por dúzia" valor={dinheiro(racao.custoRacaoPorDuzia)} />
+                )}
+                {racao.kgPorDuzia != null && (
+                  <Linha rotulo="kg por dúzia" valor={`${numero(racao.kgPorDuzia, 2)} kg`} />
+                )}
+                {racao.gramasPorAveDia != null && (
+                  <Linha
+                    rotulo="g por ave/dia"
+                    valor={`${numero(racao.gramasPorAveDia, 0)} g`}
+                  />
+                )}
+                {racao.custoRacao > 0 && a.custo > 0 && (
+                  <Linha
+                    rotulo="% do custo"
+                    valor={`${numero((racao.custoRacao / a.custo) * 100, 0)}%`}
+                  />
+                )}
+              </dl>
+              {racao.gramasPorAveDia != null && racao.gramasPorAveDia > 140 && (
+                <p className="mt-1.5 text-xs text-atencao-ink">
+                  Acima de 140 g por ave por dia costuma indicar desperdício no comedouro, ração
+                  molhada ou visita de roedores.
+                </p>
+              )}
+              {racao.kgPorDuzia == null && (
+                <p className="mt-1.5 text-xs text-mudo">
+                  Registre as saídas de ração no Estoque para ver os quilos por dúzia.
+                </p>
+              )}
+            </div>
           )}
         </>
       )}

@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react'
 import { useDados } from '../lib/dados'
 import { anosComDados, montarDRE, type LinhaDRE, type Regime } from '../lib/calculos'
 import { classes, dinheiro } from '../lib/formato'
+import { mensagemErro } from '../lib/supabase'
 import { MESES_CURTO, MESES_LONGO } from '../lib/tipos'
-import { Cabecalho, Selecao, useToast } from '../componentes/UI'
+import { Aviso, Cabecalho, Selecao, useToast } from '../componentes/UI'
 import { IconeBaixar } from '../componentes/Icones'
 import { exportarDRE } from '../lib/exportar'
 
@@ -34,7 +35,7 @@ export default function Dre() {
       await exportarDRE(dre, ano, regime)
       toast.sucesso('Planilha do DRE baixada.')
     } catch (e) {
-      toast.erro((e as Error).message)
+      toast.erro(mensagemErro(e))
     } finally {
       setBaixando(false)
     }
@@ -46,7 +47,12 @@ export default function Dre() {
         titulo="DRE Mensal"
         subtitulo="Demonstrativo de resultado"
         acao={
-          <button className="btn btn-neutro" onClick={() => void baixar()} disabled={baixando}>
+          <button
+            className="btn btn-neutro"
+            onClick={() => void baixar()}
+            disabled={baixando}
+            aria-label="Baixar o DRE em Excel"
+          >
             <IconeBaixar tamanho={16} />
             <span className="hidden sm:inline">{baixando ? 'Gerando…' : 'Excel'}</span>
           </button>
@@ -84,7 +90,7 @@ export default function Dre() {
                 <span
                   className={classes(
                     'block text-sm font-semibold',
-                    regime === id ? 'text-receita' : 'text-ink2',
+                    regime === id ? 'text-receita-ink' : 'text-ink2',
                   )}
                 >
                   {txt}
@@ -101,6 +107,24 @@ export default function Dre() {
           No regime de caixa, uma venda só aparece no mês em que o dinheiro entrou. Vendas ainda
           não recebidas ficam de fora.
         </p>
+      )}
+
+      {/* Categoria que não pertence a nenhum grupo do plano de contas ia para
+          lugar nenhum: o lançamento sumia do DRE e o resultado do mês ficava
+          errado, em silêncio. Agora cai numa linha "fora do plano" e aparece
+          este aviso. */}
+      {dre.categoriasExtras.length > 0 && (
+        <div className="mb-3">
+          <Aviso tom="atencao">
+            <p className="font-semibold">Categoria fora do plano de contas</p>
+            <p className="mt-0.5 text-xs opacity-90">
+              {dre.categoriasExtras.map((c) => `“${c}”`).join(', ')}{' '}
+              {dre.categoriasExtras.length === 1 ? 'não pertence' : 'não pertencem'} a nenhum grupo.
+              Os valores entram nas linhas “fora do plano” para o resultado do mês continuar certo.
+              Edite esses lançamentos e escolha uma categoria da lista.
+            </p>
+          </Aviso>
+        </div>
       )}
 
       {/* ─── Resumo do ano ─────────────────────────────────────────── */}
@@ -153,7 +177,7 @@ export default function Dre() {
                 className={classes(
                   'shrink-0 rounded-lg border px-3 min-h-9 text-xs font-medium capitalize transition-colors',
                   mesFoco === n
-                    ? 'border-receita bg-receita/15 text-receita'
+                    ? 'border-receita bg-receita/15 text-receita-ink'
                     : temDados
                       ? 'border-borda bg-superficie2 text-ink2'
                       : 'border-borda bg-superficie2 text-mudo opacity-50',
@@ -266,7 +290,7 @@ function LinhaDesktop({ linha }: { linha: LinhaDRE }) {
           key={i}
           className={classes('px-2 py-2 text-right tabular whitespace-nowrap', valorCor(linha, v))}
         >
-          {grupo ? '' : v === 0 ? <span className="text-mudo/40">—</span> : dinheiro(v)}
+          {grupo ? '' : v === 0 ? <span className="text-mudo">—</span> : dinheiro(v)}
         </td>
       ))}
       <td
@@ -282,7 +306,7 @@ function LinhaDesktop({ linha }: { linha: LinhaDRE }) {
           valorCor(linha, linha.total),
         )}
       >
-        {grupo ? '' : linha.total === 0 ? <span className="text-mudo/40">—</span> : dinheiro(linha.total)}
+        {grupo ? '' : linha.total === 0 ? <span className="text-mudo">—</span> : dinheiro(linha.total)}
       </td>
     </tr>
   )
@@ -310,7 +334,7 @@ function LinhaMobile({ linha, mes }: { linha: LinhaDRE; mes: number }) {
         {linha.conta}
       </span>
       <span className={classes('tabular shrink-0', valorCor(linha, v))}>
-        {v === 0 ? <span className="text-mudo/50">—</span> : dinheiro(v)}
+        {v === 0 ? <span className="text-mudo">—</span> : dinheiro(v)}
       </span>
     </li>
   )

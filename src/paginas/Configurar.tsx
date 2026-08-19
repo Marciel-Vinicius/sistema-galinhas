@@ -61,7 +61,7 @@ export default function Configurar() {
     <div className="min-h-dvh grid place-items-center bg-plano px-4 py-10">
       <div className="w-full max-w-md">
         <div className="flex flex-col items-center text-center mb-7">
-          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-receita/15 text-receita mb-3">
+          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-receita/15 text-receita-ink mb-3">
             <IconeGalinha tamanho={30} />
           </span>
           <h1 className="text-xl font-bold text-ink">Primeira configuração</h1>

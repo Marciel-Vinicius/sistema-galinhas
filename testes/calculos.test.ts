@@ -5,6 +5,8 @@ import assert from 'node:assert/strict'
 import {
   analiseDuzia,
   duziasDaVenda,
+  fonteOvos,
+  ovosEstimadosPorDia,
   janelaCusto,
   primeiraVendaOvos,
   serieDuziaMensal,
@@ -19,9 +21,37 @@ import {
   categoriasForaDoDRE,
   custoPorDuzia,
   taxaPostura,
+  coberturaEstoque,
+  precoPorCliente,
+  racaoPorDuzia,
+  reciboVenda,
+  vendasFrequentes,
+  RECEITA_OUTRAS,
+  DESPESA_OUTRAS,
 } from '../src/lib/calculos.ts'
-import { duzias, dataBR, dinheiro, paraNumero, dataValida, diffDias } from '../src/lib/formato.ts'
-import type { Lancamento, Producao, Saude } from '../src/lib/tipos.ts'
+import {
+  duzias,
+  dataBR,
+  dinheiro,
+  paraNumero,
+  paraCampo,
+  paraCampoMoeda,
+  arredondar,
+  dataValida,
+  dataNoFuturo,
+  telefoneWhatsApp,
+  variacaoPct,
+  diffDias,
+} from '../src/lib/formato.ts'
+import type {
+  Cliente,
+  EstoqueMov,
+  EstoqueProduto,
+  EstoqueSaldo,
+  Lancamento,
+  Producao,
+  Saude,
+} from '../src/lib/tipos.ts'
 
 const lancamentos: Lancamento[] = JSON.parse(
   readFileSync(new URL('./dados-reais.json', import.meta.url), 'utf8'),
@@ -153,16 +183,16 @@ t('dois registros no mesmo dia somam 25 (antes o gráfico mostrava 15)', () =>
   assert.equal(ovosPorDia(prodDup).get('2026-08-17'), 25))
 
 t('cartão "hoje" e gráfico usam a MESMA função — não podem divergir', () => {
-  const r = resumoProducao(prodDup, '2026-08-17')
+  const r = resumoProducao(ovosPorDia(prodDup), '2026-08-17')
   assert.equal(r.hoje, ovosPorDia(prodDup).get('2026-08-17'))
   assert.equal(r.hoje, 25)
 })
 
 t('total do mês soma tudo: 37 ovos', () =>
-  assert.equal(resumoProducao(prodDup, '2026-08-17').mes, 37))
+  assert.equal(resumoProducao(ovosPorDia(prodDup), '2026-08-17').mes, 37))
 
 t('média usa os dias reais (2 dias, 37 ovos = 18,5), não divide por 30', () =>
-  assert.equal(resumoProducao(prodDup, '2026-08-17').mediaDia, 18.5))
+  assert.equal(resumoProducao(ovosPorDia(prodDup), '2026-08-17').mediaDia, 18.5))
 
 t('dúzias preservam o resto: 25 ovos = "2 dz + 1"', () => {
   assert.equal(duzias(25), '2 dz + 1')
@@ -174,6 +204,78 @@ t('dúzias preservam o resto: 25 ovos = "2 dz + 1"', () => {
 
 t('taxa de postura: 10 ovos/dia com 21 aves ≈ 47,6%', () =>
   assert.equal(rd(taxaPostura(10, 21)!), 47.62))
+
+console.log('\n── Ovos estimados pelas vendas ───────────────────────────────')
+
+t('sem coleta registrada, os ovos saem das vendas (dúzias × 12)', () => {
+  const f = fonteOvos([], lancamentos)
+  assert.equal(f.origem, 'estimativa')
+  assert.equal(f.temRegistro, false)
+  assert.equal(f.temEstimativa, true)
+  // 36,5 dúzias vendidas no ano = 438 ovos
+  const total = [...f.porDia.values()].reduce((a, b) => a + b, 0)
+  assert.equal(total, 438)
+})
+
+t('venda de 2,5 dúzias vira 30 ovos no dia da venda', () => {
+  const m = ovosEstimadosPorDia(lancamentos)
+  assert.equal(m.get('2026-08-17'), 30) // 2,5 dz
+  assert.equal(m.get('2026-07-02'), 66) // 5,5 dz
+  assert.equal(m.get('2026-08-10'), 36) // 3 dz
+})
+
+t('só venda de OVOS entra na estimativa', () => {
+  const outras = lancamentos.map((l) =>
+    l.categoria === 'Venda de ovos' ? { ...l, categoria: 'Outras receitas' } : l,
+  )
+  assert.equal(ovosEstimadosPorDia(outras).size, 0)
+})
+
+t('despesa nunca vira ovo', () => {
+  const m = ovosEstimadosPorDia(lancamentos.filter((l) => l.tipo === 'Despesa'))
+  assert.equal(m.size, 0)
+})
+
+t('a coleta registrada VENCE a estimativa naquele dia', () => {
+  // 17/08 tem venda de 2,5 dz (30 ovos estimados); a coleta diz 41
+  const coleta: Producao[] = [
+    { id: 1, data: '2026-08-17', quantidade: 41, lote_id: null, observacoes: null },
+  ]
+  const f = fonteOvos(coleta, lancamentos)
+  assert.equal(f.porDia.get('2026-08-17'), 41) // real, não 30
+  assert.equal(f.porDia.get('2026-08-14'), 12) // dia sem coleta segue estimado (1 dz)
+  assert.equal(f.origem, 'misto')
+})
+
+t('com coleta em todos os dias de venda, a origem é só registro', () => {
+  const coleta: Producao[] = [...ovosEstimadosPorDia(lancamentos).keys()].map((data, i) => ({
+    id: i + 1,
+    data,
+    quantidade: 40,
+    lote_id: null,
+    observacoes: null,
+  }))
+  const f = fonteOvos(coleta, lancamentos)
+  assert.equal(f.origem, 'registro')
+  assert.equal(f.temEstimativa, false)
+})
+
+t('a postura estimada usa a média diária, não o pico do dia da venda', () => {
+  const f = fonteOvos([], lancamentos)
+  const r = resumoProducao(f.porDia, '2026-08-17')
+  // 438 ovos entre 02/07 e 17/08 (47 dias) = 9,3 ovos/dia
+  assert.equal(rd(r.mediaDia), 9.32)
+  assert.equal(rd(taxaPostura(r.mediaDia, 21)!), 44.38) // 438 ovos / 47 dias / 21 aves
+  // o total do mês de agosto: 14,5 dz = 174 ovos
+  assert.equal(r.mes, 174)
+})
+
+t('estimativa NÃO entra como dúzia produzida — senão nunca haveria sobra', () => {
+  // duziasProduzidas continua vindo só da coleta real
+  const a = analiseDuzia(lancamentos, [], '2026-07-01', '2026-08-31')
+  assert.equal(a.duziasProduzidas, null)
+  assert.equal(a.duziasVendidas, 36.5)
+})
 
 console.log('\n── §5.3 saúde: vencidas aparecem ─────────────────────────────')
 
@@ -386,5 +488,372 @@ t('com produção, calcula custo de produção / dúzias', () => {
   // agosto: ração 132 (compra de aves é investimento e NÃO entra no custeio)
   assert.equal(rd(r.custo), 132)
 })
+
+
+/* ══════════════════════════════════════════════════════════════════════════
+   BUG DO VALOR: "R$ 8,00 virava R$ 800,00"
+
+   Duas portas levavam ao mesmo estrago:
+     1. o formulário preenchia o total com (qtd × unit).toFixed(2) = "8.00";
+     2. abrir um lançamento para editar jogava String(8.5) = "8.5" no campo.
+   Nos dois casos paraNumero apagava o ponto como se fosse separador de
+   milhar. Estes testes trancam a porta.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+console.log('\n── O bug do valor: 8,00 não pode virar 800 ───────────────────')
+
+t('ponto com 1 ou 2 casas é DECIMAL, não milhar', () => {
+  assert.equal(paraNumero('8.00'), 8)
+  assert.equal(paraNumero('8.0'), 8)
+  assert.equal(paraNumero('8.5'), 8.5)
+  assert.equal(paraNumero('16.00'), 16)
+  assert.equal(paraNumero('0.50'), 0.5)
+  assert.equal(paraNumero('21.5'), 21.5)
+  assert.equal(paraNumero('1234.56'), 1234.56)
+})
+
+t('ponto em grupos de 3 continua sendo milhar do padrão brasileiro', () => {
+  assert.equal(paraNumero('1.234'), 1234)
+  assert.equal(paraNumero('12.345.678'), 12345678)
+  assert.equal(paraNumero('8.000'), 8000)
+})
+
+t('vírgula é sempre decimal; os dois juntos: o último manda', () => {
+  assert.equal(paraNumero('8,50'), 8.5)
+  assert.equal(paraNumero('1.234,56'), 1234.56)
+  assert.equal(paraNumero('1,234.56'), 1234.56)
+  assert.equal(paraNumero('1.234.567,89'), 1234567.89)
+})
+
+t('aceita R$, espaço e sinal; vazio continua sendo null (não zero)', () => {
+  assert.equal(paraNumero('R$ 8,50'), 8.5)
+  assert.equal(paraNumero(' 8,50 '), 8.5)
+  assert.equal(paraNumero('-8,50'), -8.5)
+  assert.equal(paraNumero(''), null)
+  assert.equal(paraNumero('   '), null)
+  assert.equal(paraNumero('abc'), null)
+  assert.equal(paraNumero('8,5,3'), null) // três partes sem grupo de 3
+  assert.equal(paraNumero('8.5.3'), null)
+  assert.equal(paraNumero('1.234.567'), 1234567)
+  assert.equal(paraNumero(0), 0) // §5.6: zero é valor
+})
+
+t('o cálculo automático do formulário devolve o mesmo número que entrou', () => {
+  // 1 dúzia × R$ 8,00 -> o texto que vai para o campo -> de volta a número
+  const q = 1
+  const unit = 8
+  const noCampo = paraCampoMoeda(arredondar(q * unit))
+  assert.equal(noCampo, '8,00')
+  assert.equal(paraNumero(noCampo), 8) // antes: 800
+})
+
+t('editar e salvar sem mexer no valor NÃO muda o valor (ida e volta)', () => {
+  for (const n of [8, 8.5, 21.5, 50.5, 2.5, 0, 1234.56, 0.05]) {
+    assert.equal(paraNumero(paraCampoMoeda(n)), n, `moeda ${n}`)
+    assert.equal(paraNumero(paraCampo(n)), n, `campo ${n}`)
+  }
+})
+
+t('paraCampo nunca usa ponto — nem como decimal, nem como milhar', () => {
+  assert.equal(paraCampo(8.5), '8,5')
+  assert.equal(paraCampo(1234.5), '1234,5')
+  assert.equal(paraCampoMoeda(1234.5), '1234,50')
+  assert.equal(paraCampo(null), '')
+  assert.equal(paraCampoMoeda(undefined), '')
+})
+
+t('arredondar mata o resíduo de ponto flutuante do DRE', () => {
+  assert.equal(arredondar(0.1 + 0.2 - 0.3), 0)
+  assert.equal(arredondar(2.78e-17), 0)
+  assert.ok(Object.is(arredondar(-0.001), 0)) // não devolve -0
+  assert.equal(arredondar(8.005), 8.01)
+  assert.equal(arredondar(1.005), 1.01)
+})
+
+console.log('\n── DRE: nada pode sumir e nada pode virar 2,8e-17 ────────────')
+
+t('categoria fora do plano de contas NÃO some mais do resultado', () => {
+  const extras: Lancamento[] = [
+    {
+      id: 9001, data: '2026-08-10', tipo: 'Receita', categoria: 'Venda de esterco',
+      descricao: null, cliente_id: null, quantidade: null, unidade: null,
+      valor_unitario: null, valor_total: 500, forma_pagamento: null, observacoes: null,
+      recebido: true, data_recebimento: '2026-08-10',
+    },
+    {
+      id: 9002, data: '2026-08-11', tipo: 'Despesa', categoria: 'Aluguel do galpão',
+      descricao: null, cliente_id: null, quantidade: null, unidade: null,
+      valor_unitario: null, valor_total: 100, forma_pagamento: null, observacoes: null,
+      recebido: true, data_recebimento: '2026-08-11',
+    },
+  ]
+  const dre = montarDRE(extras, 2026, 'competencia')
+  const ago = 7 // índice de agosto
+  assert.equal(dre.receitaBruta[ago], 500)
+  assert.equal(dre.despesaFixa[ago], 100)
+  assert.equal(dre.resultado[ago], 400) // antes: -100, com os 500 sumidos
+  assert.deepEqual(dre.categoriasExtras, ['Aluguel do galpão', 'Venda de esterco'])
+  assert.ok(dre.linhas.some((l) => l.conta === RECEITA_OUTRAS))
+  assert.ok(dre.linhas.some((l) => l.conta === DESPESA_OUTRAS))
+})
+
+t('um mês que soma zero mostra ZERO, não 2,78e-17', () => {
+  const centavos: Lancamento[] = [
+    ['Receita', 'Venda de ovos', 0.1],
+    ['Receita', 'Outras receitas', 0.2],
+    ['Despesa', 'Ração', 0.1],
+    ['Despesa', 'Água/Luz', 0.2],
+  ].map(([tipo, categoria, valor], i) => ({
+    id: 9100 + i, data: '2026-03-05', tipo: tipo as 'Receita' | 'Despesa',
+    categoria: categoria as string, descricao: null, cliente_id: null, quantidade: null,
+    unidade: null, valor_unitario: null, valor_total: valor as number,
+    forma_pagamento: null, observacoes: null, recebido: true, data_recebimento: '2026-03-05',
+  }))
+  const dre = montarDRE(centavos, 2026, 'competencia')
+  assert.equal(dre.resultadoOperacional[2], 0) // março
+  assert.equal(dre.resultado[2], 0)
+})
+
+t('o DRE dos dados reais continua fechando com os totais', () => {
+  const dre = montarDRE(lancamentos, 2026, 'competencia')
+  assert.equal(dre.categoriasExtras.length, 0)
+  const tt = totais(lancamentos)
+  assert.equal(rd(dre.receitaBruta.reduce((a, b) => a + b, 0)), rd(tt.receita))
+})
+
+console.log('\n── Produção: média recente e data no futuro ──────────────────')
+
+const dia = (d: string, q: number, id = 0): Producao => ({
+  id, data: d, quantidade: q, lote_id: null, observacoes: null,
+})
+
+t('um registro com data futura não estraga mais a média', () => {
+  const mapa = ovosPorDia([dia('2026-08-19', 100, 1), dia('2026-12-31', 100, 2)])
+  const r = resumoProducao(mapa, '2026-08-19', 30)
+  assert.equal(r.registrosFuturos, 1)
+  assert.equal(r.total, 100) // o de dezembro fica fora
+  assert.equal(r.mediaRecente, 100) // um dia com registro, um dia de janela
+})
+
+t('a média recente reflete o plantel de hoje, não o de seis meses atrás', () => {
+  // 20 ovos/dia em janeiro, 60 ovos/dia nos últimos 10 dias
+  const registros: Producao[] = []
+  for (let i = 0; i < 31; i++) {
+    registros.push(dia(`2026-01-${String(i + 1).padStart(2, '0')}`, 20, i))
+  }
+  for (let i = 10; i <= 19; i++) {
+    registros.push(dia(`2026-08-${String(i).padStart(2, '0')}`, 60, 100 + i))
+  }
+  const r = resumoProducao(ovosPorDia(registros), '2026-08-19', 30)
+  assert.ok(r.mediaDia < 6, `média do histórico ${r.mediaDia}`)
+  assert.equal(rd(r.mediaRecente), 20) // 600 ovos em 30 dias
+  // com 21 aves: postura recente ~95%, não os ~5% que a média antiga daria
+  assert.ok(taxaPostura(r.mediaRecente, 21)! > 90)
+  assert.ok(taxaPostura(r.mediaDia, 21)! < 30)
+})
+
+t('parar de registrar por 30 dias não vira "postura 0%"', () => {
+  // registros só até junho; hoje é 19/08
+  const registros = Array.from({ length: 10 }, (_, i) =>
+    dia(`2026-06-${String(i + 1).padStart(2, '0')}`, 20, i),
+  )
+  const r = resumoProducao(ovosPorDia(registros), '2026-08-19', 30)
+  assert.equal(r.semRegistroRecente, true)
+  assert.equal(r.mediaRecente, 0)
+  assert.ok(r.total > 0) // o histórico continua lá
+})
+
+t('com registro na janela, semRegistroRecente é falso', () => {
+  const r = resumoProducao(ovosPorDia([dia('2026-08-18', 30, 1)]), '2026-08-19', 30)
+  assert.equal(r.semRegistroRecente, false)
+})
+
+t('base vazia não é "parou de registrar" — é "nunca registrou"', () => {
+  const r = resumoProducao(new Map(), '2026-08-19', 30)
+  assert.equal(r.semRegistroRecente, false)
+  assert.equal(r.mediaRecente, 0)
+})
+
+t('data no futuro é reconhecida', () => {
+  assert.equal(dataNoFuturo('2027-01-01', '2026-08-19'), true)
+  assert.equal(dataNoFuturo('2026-08-19', '2026-08-19'), false)
+  assert.equal(dataNoFuturo('2026-08-18', '2026-08-19'), false)
+  assert.equal(dataNoFuturo(null, '2026-08-19'), false)
+})
+
+console.log('\n── Dúzia: mês de volume baixo não vira "R$ 400 por dúzia" ────')
+
+t('mês com pouquíssima venda fica sem custo por dúzia', () => {
+  const abril: Lancamento[] = [
+    {
+      id: 9200, data: '2026-04-05', tipo: 'Despesa', categoria: 'Água/Luz',
+      descricao: null, cliente_id: null, quantidade: null, unidade: null,
+      valor_unitario: null, valor_total: 400, forma_pagamento: null, observacoes: null,
+      recebido: true, data_recebimento: '2026-04-05',
+    },
+    {
+      id: 9201, data: '2026-04-06', tipo: 'Receita', categoria: 'Venda de ovos',
+      descricao: null, cliente_id: null, quantidade: 1, unidade: 'dúzia',
+      valor_unitario: 9, valor_total: 9, forma_pagamento: null, observacoes: null,
+      recebido: true, data_recebimento: '2026-04-06',
+    },
+  ]
+  const a = analiseDuzia(abril, [], '2026-04-01', '2026-04-30')
+  assert.equal(a.confiavel, false)
+  assert.equal(rd(a.custoPorDuzia!), 400) // o número cru continua disponível
+  const serie = serieDuziaMensal(abril, [], 2026)
+  assert.equal(serie[3].custoPorDuzia, null) // ...mas não vai para o gráfico
+  assert.equal(serie[3].margem, null)
+})
+
+t('a receita das vendas sem conversão é somada e informada', () => {
+  const junho: Lancamento[] = [
+    {
+      id: 9300, data: '2026-06-10', tipo: 'Receita', categoria: 'Venda de ovos',
+      descricao: null, cliente_id: null, quantidade: null, unidade: null,
+      valor_unitario: null, valor_total: 50, forma_pagamento: null, observacoes: null,
+      recebido: true, data_recebimento: '2026-06-10',
+    },
+  ]
+  const a = analiseDuzia(junho, [], '2026-06-01', '2026-06-30')
+  assert.equal(a.vendasSemConversao, 1)
+  assert.equal(a.receitaSemConversao, 50)
+})
+
+console.log('\n── Atalhos de venda e preço por cliente ──────────────────────')
+
+const venda = (
+  id: number, data: string, cliente: number | null, dz: number, unit: number, recebido = true,
+): Lancamento => ({
+  id, data, tipo: 'Receita', categoria: 'Venda de ovos', descricao: null,
+  cliente_id: cliente, quantidade: dz, unidade: 'dúzia', valor_unitario: unit,
+  valor_total: rd(dz * unit), forma_pagamento: 'Dinheiro', observacoes: null,
+  recebido, data_recebimento: recebido ? data : null,
+})
+
+t('o preço por cliente é o da venda MAIS RECENTE', () => {
+  const vs = [venda(1, '2026-07-01', 5, 2, 7), venda(2, '2026-08-10', 5, 2, 8)]
+  const p = precoPorCliente(vs).get(5)!
+  assert.equal(p.precoPorDuzia, 8)
+  assert.equal(p.data, '2026-08-10')
+  assert.equal(p.duzias, 2)
+})
+
+t('a venda que mais se repete vira atalho, na ordem certa', () => {
+  const vs = [
+    venda(1, '2026-08-01', 5, 2, 8),
+    venda(2, '2026-08-05', 5, 2, 8),
+    venda(3, '2026-08-10', 5, 2, 8),
+    venda(4, '2026-08-11', 7, 1, 8),
+    venda(5, '2026-01-01', 9, 5, 8), // fora da janela de 60 dias
+  ]
+  const f = vendasFrequentes(vs, 60, '2026-08-19', 3)
+  assert.equal(f.length, 2)
+  assert.equal(f[0].cliente_id, 5)
+  assert.equal(f[0].vezes, 3)
+  assert.equal(f[0].quantidade, 2)
+  assert.equal(f[0].valorTotal, 16)
+  assert.equal(f[1].cliente_id, 7)
+})
+
+t('o atalho repete o comportamento da venda mais recente daquele padrão', () => {
+  const vs = [venda(1, '2026-08-01', 5, 2, 8, true), venda(2, '2026-08-10', 5, 2, 8, false)]
+  const f = vendasFrequentes(vs, 60, '2026-08-19', 3)
+  assert.equal(f[0].recebido, false)
+  assert.equal(f[0].ultima, '2026-08-10')
+})
+
+t('o recibo do WhatsApp tem cliente, data, quantidade e total', () => {
+  const cli: Cliente = {
+    id: 5, nome: 'João', telefone: '(11) 98765-4321', email: null,
+    endereco: null, observacoes: null,
+  }
+  // o Intl usa espaço não separável depois do "R$"
+  const txt = reciboVenda(venda(1, '2026-08-18', 5, 2, 8), cli, 24).replace(/\u00a0/g, ' ')
+  assert.ok(txt.includes('João'))
+  assert.ok(txt.includes('18/08/2026'))
+  assert.ok(txt.includes('2 dúzia'))
+  assert.ok(txt.includes('R$ 16,00'))
+  assert.ok(txt.includes('R$ 24,00'))
+})
+
+t('o telefone vira número de WhatsApp com o 55 na frente', () => {
+  assert.equal(telefoneWhatsApp('(11) 98765-4321'), '5511987654321')
+  assert.equal(telefoneWhatsApp('5511987654321'), '5511987654321')
+  assert.equal(telefoneWhatsApp('1234'), null)
+  assert.equal(telefoneWhatsApp(null), null)
+})
+
+console.log('\n── Estoque: quantos dias ainda dá ────────────────────────────')
+
+t('a cobertura vira uma DATA para comprar, não um limite para adivinhar', () => {
+  const saldos: EstoqueSaldo[] = [
+    {
+      id: 1, nome: 'Ração postura', categoria: 'Ração', unidade: 'kg',
+      estoque_minimo: 0, saldo: 18, custo_medio: 2,
+    },
+  ]
+  // 120 kg consumidos em 60 dias = 2 kg/dia -> 18 kg dão 9 dias
+  const movs: EstoqueMov[] = Array.from({ length: 6 }, (_, i) => ({
+    id: i + 1, produto_id: 1, data: `2026-07-${String(i * 3 + 1).padStart(2, '0')}`,
+    tipo: 'Saída' as const, quantidade: 20, custo_unitario: null,
+    lancamento_id: null, observacoes: null,
+  }))
+  const c = coberturaEstoque(saldos, movs, 60, '2026-08-19')[0]
+  assert.equal(rd(c.consumoDia), 2)
+  assert.equal(c.diasRestantes, 9)
+  assert.equal(c.dataFim, '2026-08-28')
+  assert.equal(c.urgente, false) // 9 dias > 7
+})
+
+t('produto JÁ ZERADO com consumo é o alerta mais urgente, não some da lista', () => {
+  const saldos: EstoqueSaldo[] = [
+    { id: 1, nome: 'Ração postura', categoria: 'Ração', unidade: 'kg', estoque_minimo: 0, saldo: 0, custo_medio: 2 },
+  ]
+  const movs: EstoqueMov[] = [
+    { id: 1, produto_id: 1, data: '2026-08-01', tipo: 'Saída', quantidade: 120, custo_unitario: null, lancamento_id: null, observacoes: null },
+  ]
+  const c = coberturaEstoque(saldos, movs, 60, '2026-08-19')
+  assert.equal(c.length, 1)
+  assert.equal(c[0].diasRestantes, 0)
+  assert.equal(c[0].urgente, true)
+})
+
+t('produto sem saída no período fica fora da lista (não divide por zero)', () => {
+  const saldos: EstoqueSaldo[] = [
+    { id: 1, nome: 'Bandeja', categoria: 'Embalagens', unidade: 'unidade', estoque_minimo: 0, saldo: 50, custo_medio: 1 },
+  ]
+  assert.equal(coberturaEstoque(saldos, [], 60, '2026-08-19').length, 0)
+})
+
+console.log('\n── Ração por dúzia ──────────────────────────────────────────')
+
+t('divide os quilos de ração pelas dúzias vendidas e pelas aves', () => {
+  const produtos: EstoqueProduto[] = [
+    { id: 1, nome: 'Ração postura', categoria: 'Ração', unidade: 'kg', estoque_minimo: 0 },
+    { id: 2, nome: 'Bandeja', categoria: 'Embalagens', unidade: 'unidade', estoque_minimo: 0 },
+  ]
+  const movs: EstoqueMov[] = [
+    { id: 1, produto_id: 1, data: '2026-08-05', tipo: 'Saída', quantidade: 60, custo_unitario: null, lancamento_id: null, observacoes: null },
+    { id: 2, produto_id: 2, data: '2026-08-05', tipo: 'Saída', quantidade: 10, custo_unitario: null, lancamento_id: null, observacoes: null },
+  ]
+  const vendas = [venda(1, '2026-08-06', 5, 20, 8)]
+  const r = racaoPorDuzia(vendas, produtos, movs, 21, '2026-08-01', '2026-08-30')
+  assert.equal(r.kg, 60) // a bandeja não conta
+  assert.equal(r.duzias, 20)
+  assert.equal(r.kgPorDuzia, 3)
+  // 60 kg = 60000 g / (21 aves × 30 dias) ≈ 95 g por ave/dia
+  assert.equal(rd(r.gramasPorAveDia!), 95.24)
+})
+
+console.log('\n── Comparação entre meses ───────────────────────────────────')
+
+t('variação percentual, com proteção contra divisão por zero', () => {
+  assert.equal(variacaoPct(120, 100), 20)
+  assert.equal(variacaoPct(80, 100), -20)
+  assert.equal(variacaoPct(100, 0), null)
+  assert.equal(rd(variacaoPct(-50, -100)!), 50)
+})
+
 
 console.log(`\n${ok} verificações passaram.\n`)

@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import { useDados } from '../lib/dados'
 import { useAuth } from '../lib/auth'
-import { lerCredenciais } from '../lib/supabase'
+import {
+  credenciaisFixas,
+  lerCredenciais,
+  limparCredenciais,
+  mensagemErro,
+} from '../lib/supabase'
 import { exportarJSON, exportarTudo } from '../lib/exportar'
 import { dataBR, hojeISO, numero } from '../lib/formato'
 import { Aviso, Cabecalho, useConfirmar, useToast } from '../componentes/UI'
@@ -68,7 +73,26 @@ export default function Ajustes() {
     const ok = await confirmar('Sair da conta', 'Você precisará entrar de novo com e-mail e senha.', {
       rotuloOk: 'Sair',
     })
-    if (ok) await sair()
+    if (!ok) return
+    try {
+      await sair()
+    } catch (e) {
+      toast.erro(mensagemErro(e))
+    }
+  }
+
+  /* Um caractere errado no endereço do Supabase trancava o aplicativo para
+     sempre: a tela de configuração só aparece quando NÃO há credencial
+     salva, e não havia como apagá-la de dentro do sistema. */
+  async function trocarCredenciais() {
+    const ok = await confirmar(
+      'Trocar as credenciais do banco',
+      'O aplicativo volta para a tela de configuração e você digita o endereço e a chave do Supabase de novo. Nenhum dado é apagado do servidor.',
+      { rotuloOk: 'Trocar', perigo: true },
+    )
+    if (!ok) return
+    limparCredenciais()
+    window.location.reload()
   }
 
   return (
@@ -136,6 +160,20 @@ export default function Ajustes() {
             <IconeSair tamanho={16} /> Sair
           </button>
         </div>
+
+        {credenciaisFixas() ? (
+          <p className="text-xs text-mudo mt-3">
+            O endereço e a chave vêm do arquivo <code>config.js</code> publicado junto com o site.
+            Para trocar, edite esse arquivo na Cloudflare.
+          </p>
+        ) : (
+          <button
+            className="mt-3 text-xs text-mudo underline min-h-11"
+            onClick={() => void trocarCredenciais()}
+          >
+            Trocar endereço/chave do Supabase
+          </button>
+        )}
       </section>
 
       {/* ─── Instalar ──────────────────────────────────────────────── */}

@@ -4,8 +4,8 @@ import {
   analiseDuzia,
   anosComDados,
   doAno,
+  fonteOvos,
   janelaCusto,
-  ovosPorDia,
   porCategoria,
   resumoMensal,
   serieDuziaMensal,
@@ -49,15 +49,23 @@ export default function Relatorios() {
     [doAnoSel],
   )
 
+  // ovos: coleta registrada quando existe, senão estimativa pelas vendas
+  const ovos = useMemo(() => fonteOvos(producao, lancamentos), [producao, lancamentos])
+  // "misto" também é estimativa em parte dos dias — antes caía no ramo de
+  // "tudo contado" e o cartão dizia "Ovos produzidos" para um número que
+  // vinha das vendas.
+  const ovosEstimados = ovos.origem === 'estimativa' || ovos.origem === 'misto'
+  const ovosParcial = ovos.origem === 'misto'
+
   const ovosMes = useMemo(() => {
     const m = new Map<number, number>()
-    for (const [d, q] of ovosPorDia(producao)) {
+    for (const [d, q] of ovos.porDia) {
       if (Number(d.slice(0, 4)) !== ano) continue
       const mm = Number(d.slice(5, 7))
       m.set(mm, (m.get(mm) ?? 0) + q)
     }
     return Array.from({ length: 12 }, (_, i) => ({ mes: i + 1, ovos: m.get(i + 1) ?? 0 }))
-  }, [producao, ano])
+  }, [ovos, ano])
 
   const totalOvos = ovosMes.reduce((s, x) => s + x.ovos, 0)
 
@@ -118,7 +126,7 @@ export default function Relatorios() {
                 className={classes(
                   'rounded-lg border px-2 py-2.5 text-sm font-semibold transition-colors',
                   regime === id
-                    ? 'border-receita bg-receita/15 text-receita'
+                    ? 'border-receita bg-receita/15 text-receita-ink'
                     : 'border-borda bg-superficie2 text-ink2',
                 )}
               >
@@ -138,14 +146,33 @@ export default function Relatorios() {
           tom={resultado >= 0 ? 'receita' : 'despesa'}
         />
         <CartaoMetrica
-          rotulo="Ovos produzidos"
+          rotulo={ovosEstimados ? 'Ovos vendidos' : 'Ovos produzidos'}
           valor={numero(totalOvos)}
-          detalhe={totalOvos > 0 ? duzias(totalOvos) : 'sem registro'}
+          detalhe={
+            totalOvos === 0
+              ? 'sem registro'
+              : ovosParcial
+                ? 'coleta + estimativa'
+                : ovosEstimados
+                  ? 'estimado pelas vendas'
+                  : duzias(totalOvos)
+          }
         />
       </div>
 
-      {/* ─── Dúzia de ovos: o número que diz se o negócio fecha ──────── */}
+      {/* ─── Dúzia de ovos: o número que diz se o negócio fecha ────────
+          Este bloco sempre usa a DATA DA VENDA. O seletor de regime acima
+          muda os cartões e os gráficos, mas não muda o custo por dúzia — sem
+          este aviso, a tela mostrava dois valores de receita diferentes e
+          nada explicava por quê. */}
       <div className="space-y-3 mb-4">
+        {regime === 'caixa' && duziaJanela.duziasVendidas > 0 && (
+          <p className="px-1 text-xs text-mudo">
+            Os números de dúzia abaixo usam sempre a <strong>data da venda</strong>, mesmo com o
+            regime de caixa selecionado — custo e produção acontecem quando a venda acontece, não
+            quando o dinheiro entra.
+          </p>
+        )}
         <PainelDuzia
           a={duziaJanela}
           titulo="Dúzia de ovos — situação atual"
@@ -195,8 +222,59 @@ export default function Relatorios() {
           </PainelGrafico>
         )}
 
+        {serieDuzia.some((m) => m.duzias > 0 && !m.confiavel) && (
+          <p className="px-1 text-xs text-mudo">
+            Meses com pouquíssima venda ficam sem custo por dúzia: todo o custo fixo do mês
+            cairia sobre uma ou duas dúzias e o gráfico ficaria ilegível para os outros meses.
+          </p>
+        )}
+
+        {/* No celular a tabela de 5 colunas obrigava a rolar de lado dentro
+            do cartão; todas as outras telas já tinham a versão em lista. */}
         {mesesComDuzia.length > 0 && (
-          <div className="cartao overflow-hidden">
+          <div className="md:hidden space-y-2">
+            {mesesComDuzia.map((m) => (
+              <div key={m.mes} className="cartao p-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="font-semibold text-ink capitalize">{MESES_CURTO[m.mes - 1]}</p>
+                  <p className="text-xs text-mudo">{numero(m.duzias, 1)} dz</p>
+                </div>
+                <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                  <div className="min-w-0">
+                    <dt className="text-mudo">Custo/dz</dt>
+                    <dd className="font-semibold text-despesa tabular whitespace-nowrap">
+                      {dinheiro(m.custoPorDuzia)}
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-mudo">Preço/dz</dt>
+                    <dd className="font-semibold text-receita tabular whitespace-nowrap">
+                      {dinheiro(m.precoMedio)}
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-mudo">Margem</dt>
+                    <dd
+                      className={classes(
+                        'font-semibold tabular whitespace-nowrap',
+                        m.margem == null
+                          ? 'text-mudo'
+                          : m.margem >= 0
+                            ? 'text-receita'
+                            : 'text-despesa',
+                      )}
+                    >
+                      {dinheiro(m.margem)}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {mesesComDuzia.length > 0 && (
+          <div className="cartao overflow-hidden hidden md:block">
             <div className="overflow-x-auto">
               <table className="w-full text-sm" style={{ minWidth: 460 }}>
                 <thead>
@@ -263,7 +341,7 @@ export default function Relatorios() {
         </PainelGrafico>
 
         {totalOvos > 0 && (
-          <PainelGrafico titulo={`Produção de ovos por mês — ${ano}`} altura={230}>
+          <PainelGrafico titulo={`${ovosEstimados ? "Ovos vendidos" : "Produção de ovos"} por mês — ${ano}`} altura={230}>
             <GraficoProducaoMensal dados={ovosMes} />
           </PainelGrafico>
         )}

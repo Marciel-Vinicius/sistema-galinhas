@@ -71,13 +71,28 @@ export default function AReceber() {
     }
     setSalvando(true)
     try {
-      await gravar.receber([...selecao], dataRec)
+      const ids = [...selecao]
+      await gravar.receber(ids, dataRec)
       await recarregar()
-      const n = selecao.size
+      const n = ids.length
       setSelecao(new Set())
       setDlgAberto(false)
+      // A baixa em lote some com as vendas da tela e desfazer na mão exigia
+      // achar cada uma em Lançamentos. O estorno já existia no código e nunca
+      // tinha sido ligado a nenhum botão.
       toast.sucesso(
         `${n} ${n === 1 ? 'recebimento registrado' : 'recebimentos registrados'} em ${dataBR(dataRec)}.`,
+        {
+          rotulo: 'Desfazer',
+          aoClicar: async () => {
+            try {
+              await gravar.estornar(ids)
+              await recarregar()
+            } catch (err) {
+              toast.erro(mensagemErro(err))
+            }
+          },
+        },
       )
     } catch (e) {
       setErroData(mensagemErro(e))
@@ -107,7 +122,7 @@ export default function AReceber() {
       />
 
       <div className="cartao p-4 mb-4 flex items-center gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-atencao/15 text-atencao">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-atencao/15 text-atencao-ink">
           <IconeRelogio tamanho={22} />
         </span>
         <div className="min-w-0">
@@ -133,7 +148,7 @@ export default function AReceber() {
                 </div>
                 <button
                   onClick={() => alternarGrupo(g.itens)}
-                  className="btn btn-neutro h-9 min-h-9 px-3 text-xs shrink-0"
+                  className="btn btn-neutro px-3 text-xs shrink-0"
                 >
                   {todosMarcados ? 'Desmarcar' : 'Marcar mês'}
                 </button>
@@ -143,7 +158,13 @@ export default function AReceber() {
                 {g.itens.map((l) => {
                   const marcado = selecao.has(l.id)
                   return (
-                    <ItemLista key={l.id} aoClicar={() => alternar(l.id)} selecionado={marcado}>
+                    <ItemLista
+                      key={l.id}
+                      aoClicar={() => alternar(l.id)}
+                      selecionado={marcado}
+                      selecionavel
+                      rotulo={`${l.descricao || l.categoria}, ${dataBR(l.data)}`}
+                    >
                       <div className="flex items-center gap-3">
                         <span
                           className={classes(

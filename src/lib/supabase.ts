@@ -94,23 +94,84 @@ export function sb(): SupabaseClient {
   return cliente
 }
 
+/** Apaga as credenciais salvas e devolve o aplicativo à tela de configuração. */
+export function limparCredenciais() {
+  try {
+    localStorage.removeItem(CHAVE_LOCAL)
+  } catch {
+    /* modo privado pode bloquear o storage */
+  }
+  cliente = null
+}
+
+/**
+ * As credenciais vieram de config.js ou do build? Nesse caso o botão de
+ * "trocar credenciais" não adianta nada, e a tela precisa dizer isso.
+ */
+export function credenciaisFixas(): boolean {
+  const w = typeof window !== 'undefined' ? window.GALINHAS_CONFIG : undefined
+  if (limpo(w?.url) && limpo(w?.anonKey)) return true
+  return Boolean(limpo(import.meta.env.VITE_SUPABASE_URL) && limpo(import.meta.env.VITE_SUPABASE_ANON_KEY))
+}
+
 /** Traduz os erros mais comuns do Supabase para português claro. */
 export function mensagemErro(e: unknown): string {
   const m = (e as { message?: string })?.message ?? String(e)
+
   const map: Record<string, string> = {
     'Invalid login credentials': 'E-mail ou senha incorretos.',
     'Email not confirmed': 'Confirme seu e-mail antes de entrar.',
     'User already registered': 'Esse e-mail já tem cadastro.',
     'Failed to fetch': 'Sem conexão com o servidor. Verifique a internet.',
+    'NetworkError': 'Sem conexão com o servidor. Verifique a internet.',
+    'Load failed': 'Sem conexão com o servidor. Verifique a internet.',
     'Signups not allowed for this instance': 'O cadastro de novos usuários está desativado.',
+    'Email signups are disabled': 'O cadastro de novos usuários está desativado.',
+    'Password should be at least': 'A senha é curta demais. Use pelo menos 6 caracteres.',
+    'Unable to validate email address': 'E-mail inválido.',
+    'JWT expired': 'Sua sessão expirou. Entre novamente.',
+    'Invalid Refresh Token': 'Sua sessão expirou. Entre novamente.',
+    'Auth session missing': 'Sua sessão expirou. Entre novamente.',
+    'Invalid API key': 'A chave do Supabase está incorreta. Confira em Ajustes.',
+    'Project not specified': 'O endereço do Supabase está incorreto. Confira em Ajustes.',
+    'For security purposes': 'Aguarde alguns segundos antes de tentar de novo.',
+    'over_email_send_rate_limit': 'Muitas tentativas seguidas. Espere um minuto.',
+    'dynamically imported module': 'Saiu uma versão nova do aplicativo. Recarregue a página.',
   }
   for (const [en, pt] of Object.entries(map)) if (m.includes(en)) return pt
+
   if (m.includes('duplicate key') && m.includes('producao_ovos_data_key'))
     return 'Já existe registro de ovos nessa data. Edite o registro do dia.'
   if (m.includes('duplicate key') && m.includes('estoque_produtos_nome_key'))
     return 'Já existe um produto com esse nome.'
-  if (m.includes('lancamentos_categoria_check')) return 'Escolha uma categoria.'
+  if (m.includes('duplicate key')) return 'Esse registro já existe.'
+
+  // Restrições do banco em português. Sem isto o texto do Postgres aparecia
+  // em inglês, cru, para quem só queria lançar uma venda.
+  const checagens: [RegExp, string][] = [
+    [/lancamentos_categoria_check/, 'Escolha uma categoria.'],
+    [/lancamentos_valor_total_check/, 'O valor total não pode ser negativo.'],
+    [/lancamentos_valor_unitario_check/, 'O valor unitário não pode ser negativo.'],
+    [/lancamentos_quantidade_check/, 'A quantidade não pode ser negativa.'],
+    [/chk_recebido_coerente/, 'Marque a data do recebimento, ou desmarque "já recebi".'],
+    [/producao_ovos_quantidade_check/, 'A quantidade de ovos não pode ser negativa.'],
+    [/estoque_mov_quantidade_check/, 'A quantidade movimentada precisa ser maior que zero.'],
+    [/estoque_produtos_nome_check/, 'Informe o nome do produto.'],
+    [/lotes_quantidade_check/, 'A quantidade de aves não pode ser negativa.'],
+    [/saude_custo_check/, 'O custo não pode ser negativo.'],
+    [/chk_mov_entrada_tem_custo/, 'Toda entrada precisa do custo unitário.'],
+    [/data_no_futuro/, 'A data não pode ser no futuro.'],
+    [/violates foreign key/, 'Esse registro está ligado a outro e não pode ser removido assim.'],
+    [/violates not-null/, 'Falta preencher um campo obrigatório.'],
+  ]
+  for (const [re, pt] of checagens) if (re.test(m)) return pt
+
+  if (m.includes('violates check constraint'))
+    return 'O banco recusou o valor informado. Revise os campos e tente de novo.'
   if (m.includes('violates row-level security'))
     return 'Sem permissão. Sua sessão pode ter expirado — entre novamente.'
+  if (/permission denied/i.test(m))
+    return 'Sem permissão para esta operação. Entre novamente.'
+
   return m
 }

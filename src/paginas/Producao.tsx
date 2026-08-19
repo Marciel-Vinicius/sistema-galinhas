@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { gravar, useDados } from '../lib/dados'
 import { mensagemErro } from '../lib/supabase'
-import { ovosPorDia, resumoProducao, serieProducao, taxaPostura } from '../lib/calculos'
-import { classes, dataBR, dataValida, duzias, hojeISO, numero } from '../lib/formato'
+import { fonteOvos, ovosPorDia, resumoProducao, serieProducao, taxaPostura } from '../lib/calculos'
+import { classes, dataBR, dataNoFuturo, dataValida, duzias, hojeISO, numero } from '../lib/formato'
 import type { Producao as TProducao } from '../lib/tipos'
-import { CartaoMetrica, ItemLista, Lista, Tabela } from '../componentes/Cartoes'
+import { BotaoIcone, CartaoMetrica, ItemLista, Lista, Tabela } from '../componentes/Cartoes'
 import { GraficoProducao, Painel as PainelGrafico } from '../componentes/Graficos'
 import {
   AreaTexto,
@@ -19,7 +19,7 @@ import {
 import { IconeLapis, IconeLixeira, IconeOvo } from '../componentes/Icones'
 
 export default function Producao() {
-  const { producao, lotes, recarregar } = useDados()
+  const { producao, lotes, lancamentos, recarregar } = useDados()
   const toast = useToast()
   const { confirmar, elemento: dlgConfirmar } = useConfirmar()
 
@@ -31,22 +31,38 @@ export default function Producao() {
   const [editando, setEditando] = useState<TProducao | null>(null)
   const [dias, setDias] = useState<30 | 90>(30)
 
-  const resumo = useMemo(() => resumoProducao(producao, hoje), [producao, hoje])
-  const serie = useMemo(() => serieProducao(producao, dias, hoje), [producao, dias, hoje])
+  /* Enquanto não houver coleta registrada, os números vêm das vendas
+     (dúzias × 12). Cada dia com registro real substitui a estimativa. */
+  const ovos = useMemo(() => fonteOvos(producao, lancamentos), [producao, lancamentos])
+  const estimado = ovos.origem === 'estimativa'
+  // "misto" = parte dos dias tem coleta e parte é estimativa. Antes isso caía
+  // no mesmo caminho de "tudo real" e a tela dizia "Ovos hoje: 60" para um
+  // número que era dúzias vendidas × 12.
+  const parcial = ovos.origem === 'misto'
+  const resumo = useMemo(() => resumoProducao(ovos.porDia, hoje, dias), [ovos, hoje, dias])
+  const serie = useMemo(() => serieProducao(ovos.porDia, dias, hoje), [ovos, dias, hoje])
+  // o registro rápido soma sobre a COLETA do dia, nunca sobre a estimativa
   const porDia = useMemo(() => ovosPorDia(producao), [producao])
 
   const avesAtivas = useMemo(
     () => lotes.filter((l) => l.status === 'Ativa').reduce((s, l) => s + l.quantidade, 0),
     [lotes],
   )
-  const postura = taxaPostura(resumo.mediaDia, avesAtivas)
+  // a postura usa a média RECENTE: com a média do histórico inteiro, um
+  // plantel que cresceu ficava com a taxa travada no passado
+  const postura = resumo.semRegistroRecente ? null : taxaPostura(resumo.mediaRecente, avesAtivas)
 
   const jaTemNoDia = porDia.get(dataRapida) ?? 0
 
   async function salvarRapido() {
+    // trava de reentrada: o botão ficava desabilitado durante o salvamento,
+    // mas o Enter no campo não passava por ele — dois Enter rápidos disparavam
+    // duas somas em cima da mesma leitura.
+    if (salvandoRapido) return
     setErroRapido(null)
-    const n = Number(qtdRapida.replace(',', '.'))
+    const n = Number(qtdRapida)
     if (!dataValida(dataRapida)) return setErroRapido('Data inválida.')
+    if (dataNoFuturo(dataRapida, hoje)) return setErroRapido('A data não pode ser no futuro.')
     if (!qtdRapida.trim() || !Number.isFinite(n) || n < 0)
       return setErroRapido('Informe a quantidade de ovos.')
     if (!Number.isInteger(n)) return setErroRapido('Use um número inteiro de ovos.')
@@ -69,19 +85,21 @@ export default function Producao() {
     }
   }
 
-  async function excluir(p: TProducao) {
+  async function excluir(p: TProducao): Promise<boolean> {
     const ok = await confirmar(
       'Excluir registro',
       `${p.quantidade} ovos em ${dataBR(p.data)}.`,
       { rotuloOk: 'Excluir', perigo: true },
     )
-    if (!ok) return
+    if (!ok) return false
     try {
       await gravar.excluirProducao(p.id)
       await recarregar()
       toast.sucesso('Registro excluído.')
+      return true
     } catch (e) {
       toast.erro(mensagemErro(e))
+      return false
     }
   }
 
@@ -89,10 +107,32 @@ export default function Producao() {
     <>
       <Cabecalho titulo="Produção de Ovos" />
 
+      {estimado && ovos.temEstimativa && (
+        <div className="mb-4">
+          <Aviso tom="info">
+            Os números abaixo são <strong>estimados pelas suas vendas</strong> (dúzias × 12), porque
+            ainda não há coleta registrada. Isso conta o ovo <strong>vendido</strong> — o que você
+            consome em casa ou o que quebra fica de fora. Registre a coleta abaixo para ter o número
+            real e enxergar a diferença.
+          </Aviso>
+        </div>
+      )}
+
+      {resumo.registrosFuturos > 0 && (
+        <div className="mb-4">
+          <Aviso tom="atencao">
+            Existem <strong>{resumo.registrosFuturos}</strong>{' '}
+            {resumo.registrosFuturos === 1 ? 'registro' : 'registros'} de coleta com data no futuro —
+            quase sempre é o ano digitado errado. Eles ficam fora da média e da taxa de postura até
+            serem corrigidos no histórico abaixo.
+          </Aviso>
+        </div>
+      )}
+
       {/* ─── Registro rápido ────────────────────────────────────────── */}
       <section className="cartao p-4 mb-4">
         <div className="flex items-center gap-2 mb-3">
-          <span className="grid h-8 w-8 place-items-center rounded-lg bg-receita/15 text-receita">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-receita/15 text-receita-ink">
             <IconeOvo tamanho={17} />
           </span>
           <h2 className="font-semibold text-ink">Registrar coleta</h2>
@@ -140,28 +180,42 @@ export default function Producao() {
       {/* ─── Indicadores ───────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mb-4">
         <CartaoMetrica
-          rotulo="Hoje"
+          rotulo={estimado ? 'Vendidos hoje' : 'Hoje'}
           valor={numero(resumo.hoje)}
           detalhe={resumo.hoje >= 12 ? duzias(resumo.hoje) : undefined}
         />
         <CartaoMetrica
           rotulo="Este mês"
           valor={numero(resumo.mes)}
-          detalhe={resumo.mes >= 12 ? duzias(resumo.mes) : undefined}
+          detalhe={
+            estimado
+              ? 'estimado pelas vendas'
+              : parcial
+                ? 'coleta + estimativa'
+                : resumo.mes >= 12
+                  ? duzias(resumo.mes)
+                  : undefined
+          }
         />
         <CartaoMetrica
           rotulo="Média por dia"
-          valor={numero(resumo.mediaDia, 1)}
+          valor={resumo.semRegistroRecente ? '—' : numero(resumo.mediaRecente, 1)}
           detalhe={
-            resumo.primeiroRegistro
-              ? `desde ${dataBR(resumo.primeiroRegistro)}`
-              : 'sem registros'
+            resumo.semRegistroRecente
+              ? `nada registrado nos últimos ${dias} dias`
+              : `últimos ${resumo.janelaDias} dias`
           }
         />
         <CartaoMetrica
           rotulo="Taxa de postura"
           valor={postura != null ? `${numero(postura, 1)}%` : '—'}
-          detalhe={avesAtivas ? `${avesAtivas} aves ativas` : 'cadastre o plantel'}
+          detalhe={
+            !avesAtivas
+              ? 'cadastre o plantel'
+              : resumo.semRegistroRecente
+                ? `${avesAtivas} aves · sem registro recente`
+                : `${avesAtivas} aves${estimado || parcial ? ' · estimada' : ''}`
+          }
           tom={postura != null && postura >= 70 ? 'receita' : 'neutro'}
         />
       </div>
@@ -169,7 +223,7 @@ export default function Producao() {
       {/* ─── Gráfico ───────────────────────────────────────────────── */}
       <div className="mb-4">
         <PainelGrafico
-          titulo={`Produção — últimos ${dias} dias`}
+          titulo={`${estimado ? "Ovos vendidos" : "Produção"} — últimos ${dias} dias`}
           altura={240}
           acao={
             <div className="flex gap-1">
@@ -180,7 +234,7 @@ export default function Producao() {
                   className={classes(
                     'rounded-lg px-3 min-h-9 text-xs font-medium border',
                     dias === d
-                      ? 'border-receita bg-receita/15 text-receita'
+                      ? 'border-receita bg-receita/15 text-receita-ink'
                       : 'border-borda text-mudo',
                   )}
                 >
@@ -199,8 +253,8 @@ export default function Producao() {
 
       {producao.length === 0 ? (
         <Vazio
-          titulo="Nenhum registro ainda"
-          descricao="Use o campo acima para registrar a coleta do dia. Leva dois toques."
+          titulo="Nenhuma coleta registrada"
+          descricao="Os gráficos acima estão usando a estimativa pelas vendas. Registre a coleta no campo acima para ter o número real — leva dois toques."
         />
       ) : (
         <>
@@ -247,21 +301,13 @@ export default function Producao() {
                   </td>
                   <td className="px-3 py-2 text-mudo">{p.observacoes || '—'}</td>
                   <td className="px-3 py-2">
-                    <div className="flex justify-end gap-1">
-                      <button
-                        onClick={() => setEditando(p)}
-                        aria-label="Editar"
-                        className="grid h-8 w-8 place-items-center rounded-lg text-mudo hover:bg-elevado hover:text-ink"
-                      >
+                    <div className="flex justify-end gap-0.5">
+                      <BotaoIcone rotulo="Editar" aoClicar={() => setEditando(p)}>
                         <IconeLapis tamanho={15} />
-                      </button>
-                      <button
-                        onClick={() => void excluir(p)}
-                        aria-label="Excluir"
-                        className="grid h-8 w-8 place-items-center rounded-lg text-mudo hover:bg-critico/15 hover:text-critico-ink"
-                      >
+                      </BotaoIcone>
+                      <BotaoIcone rotulo="Excluir" tom="perigo" aoClicar={() => void excluir(p)}>
                         <IconeLixeira tamanho={15} />
-                      </button>
+                      </BotaoIcone>
                     </div>
                   </td>
                 </tr>
@@ -281,9 +327,9 @@ export default function Producao() {
             toast.sucesso('Registro atualizado.')
           }}
           aoExcluir={async () => {
-            const p = editando
-            setEditando(null)
-            await excluir(p)
+            // pergunta antes de fechar — cancelar não pode descartar a edição
+            const ok = await excluir(editando)
+            if (ok) setEditando(null)
           }}
         />
       )}
@@ -306,15 +352,19 @@ function FormProducao({
   aoExcluir: () => Promise<void>
 }) {
   const [data, setData] = useState(registro.data)
-  const [qtd, setQtd] = useState(String(registro.quantidade))
+  const [qtd, setQtd] = useState(String(registro.quantidade))  // inteiro: String é seguro aqui
   const [obs, setObs] = useState(registro.observacoes ?? '')
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
 
   async function salvar() {
+    if (salvando) return
     setErro(null)
+    // campo vazio virava Number('') = 0 e apagava a coleta do dia sem avisar
+    if (!qtd.trim()) return setErro('Informe a quantidade de ovos.')
     const n = Number(qtd)
     if (!dataValida(data)) return setErro('Data inválida.')
+    if (dataNoFuturo(data)) return setErro('A data não pode ser no futuro.')
     if (!Number.isInteger(n) || n < 0) return setErro('Informe um número inteiro de ovos.')
     setSalvando(true)
     try {
@@ -353,7 +403,13 @@ function FormProducao({
     >
       <div className="space-y-4">
         {erro && <Aviso tom="erro">{erro}</Aviso>}
-        <Texto rotulo="Dia" type="date" value={data} onChange={(e) => setData(e.target.value)} />
+        <Texto
+          rotulo="Dia"
+          type="date"
+          max={hojeISO()}
+          value={data}
+          onChange={(e) => setData(e.target.value)}
+        />
         <Texto
           rotulo="Quantos ovos"
           inputMode="numeric"

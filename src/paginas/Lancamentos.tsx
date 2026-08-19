@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { gravar, useDados } from '../lib/dados'
 import { mensagemErro } from '../lib/supabase'
 import {
@@ -10,21 +11,35 @@ import {
   type Tipo,
 } from '../lib/tipos'
 import {
+  arredondar,
   classes,
   dataBR,
+  dataNoFuturo,
   dataValida,
   dinheiro,
   hojeISO,
+  paraCampo,
+  paraCampoMoeda,
   paraNumero,
   quantidade as fmtQtd,
+  telefoneWhatsApp,
 } from '../lib/formato'
-import { CATEGORIA_OVOS, analiseDuzia, duziasDaVenda, janelaCusto, totais } from '../lib/calculos'
-import { ItemLista, Lista, Tabela } from '../componentes/Cartoes'
+import {
+  CATEGORIA_OVOS,
+  analiseDuzia,
+  duziasDaVenda,
+  janelaCusto,
+  precoPorCliente,
+  reciboVenda,
+  totais,
+} from '../lib/calculos'
+import { BotaoIcone, ItemLista, Lista, Tabela } from '../componentes/Cartoes'
 import {
   AreaTexto,
   Aviso,
   BotaoFlutuante,
   Cabecalho,
+  CampoNumero,
   Interruptor,
   Modal,
   Selecao,
@@ -33,10 +48,31 @@ import {
   useConfirmar,
   useToast,
   Vazio,
+  type AcaoToast,
 } from '../componentes/UI'
-import { IconeFiltro, IconeLapis, IconeLixeira, IconeMais, IconeX } from '../componentes/Icones'
+import {
+  IconeFiltro,
+  IconeLapis,
+  IconeLixeira,
+  IconeMais,
+  IconeRepetir,
+  IconeX,
+} from '../componentes/Icones'
 
 type Periodo = 'mes' | 'mes-anterior' | 'ano' | 'tudo' | 'custom'
+
+/** Estado inicial do formulário quando ele é aberto por um atalho. */
+export interface PreLancamento {
+  tipo?: Tipo
+  categoria?: string
+  cliente_id?: number | null
+  quantidade?: number | null
+  unidade?: string | null
+  valor_unitario?: number | null
+  valor_total?: number
+  forma_pagamento?: string | null
+  descricao?: string | null
+}
 
 interface Rascunho {
   data: string
@@ -74,6 +110,8 @@ export default function Lancamentos() {
   const { lancamentos, clientes, recarregar } = useDados()
   const toast = useToast()
   const { confirmar, elemento: dlgConfirmar } = useConfirmar()
+  const local = useLocation()
+  const navegar = useNavigate()
 
   const [periodo, setPeriodo] = useState<Periodo>('mes')
   const [de, setDe] = useState('')
@@ -84,7 +122,20 @@ export default function Lancamentos() {
   const [filtrosAbertos, setFiltrosAbertos] = useState(false)
 
   const [editando, setEditando] = useState<Lancamento | null>(null)
+  const [preenchido, setPreenchido] = useState<PreLancamento | null>(null)
   const [formAberto, setFormAberto] = useState(false)
+
+  /* Veio do botão "Nova venda" do painel: abre o formulário já como venda de
+     ovos em dúzia, que é o lançamento mais repetido da criação. */
+  useEffect(() => {
+    const st = local.state as { novaVenda?: boolean } | null
+    if (!st?.novaVenda) return
+    setEditando(null)
+    setPreenchido({ tipo: 'Receita', categoria: CATEGORIA_OVOS, unidade: 'dúzia' })
+    setFormAberto(true)
+    navegar(local.pathname, { replace: true, state: null })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [local.state])
 
   const intervalo = useMemo(() => {
     const h = hojeISO()
@@ -115,7 +166,10 @@ export default function Lancamentos() {
       if (l.data < intervalo.de || l.data > intervalo.ate) return false
       if (fTipo && l.tipo !== fTipo) return false
       if (fStatus === 'pendente' && (l.tipo !== 'Receita' || l.recebido)) return false
-      if (fStatus === 'recebido' && !l.recebido) return false
+      // "Recebido" é sobre dinheiro que ENTROU. A despesa é sempre marcada
+      // como paga pelo banco, então sem o teste de tipo ela passava por aqui
+      // e o filtro devolvia todas as compras junto com as vendas.
+      if (fStatus === 'recebido' && (l.tipo !== 'Receita' || !l.recebido)) return false
       if (q) {
         const alvo = `${l.categoria} ${l.descricao ?? ''} ${l.observacoes ?? ''}`.toLowerCase()
         if (!alvo.includes(q)) return false
@@ -131,28 +185,47 @@ export default function Lancamentos() {
   const filtrosAtivos =
     (fTipo ? 1 : 0) + (fStatus ? 1 : 0) + (busca.trim() ? 1 : 0) + (periodo !== 'mes' ? 1 : 0)
 
-  function abrirNovo() {
+  function abrirNovo(pre?: PreLancamento) {
     setEditando(null)
+    setPreenchido(pre ?? null)
     setFormAberto(true)
   }
   function abrirEdicao(l: Lancamento) {
     setEditando(l)
+    setPreenchido(null)
     setFormAberto(true)
   }
 
-  async function excluir(l: Lancamento) {
+  /** Repete um lançamento na data de hoje: um toque em vez de doze. */
+  function repetir(l: Lancamento) {
+    abrirNovo({
+      tipo: l.tipo,
+      categoria: l.categoria,
+      cliente_id: l.cliente_id,
+      quantidade: l.quantidade == null ? null : Number(l.quantidade),
+      unidade: l.unidade,
+      valor_unitario: l.valor_unitario == null ? null : Number(l.valor_unitario),
+      valor_total: Number(l.valor_total),
+      forma_pagamento: l.forma_pagamento,
+      descricao: l.descricao,
+    })
+  }
+
+  async function excluir(l: Lancamento): Promise<boolean> {
     const ok = await confirmar(
       'Excluir lançamento',
       `${l.tipo} de ${dinheiro(Number(l.valor_total))} em ${dataBR(l.data)}. Esta ação não pode ser desfeita.`,
       { rotuloOk: 'Excluir', perigo: true },
     )
-    if (!ok) return
+    if (!ok) return false
     try {
       await gravar.excluirLancamentos([l.id])
       await recarregar()
       toast.sucesso('Lançamento excluído.')
+      return true
     } catch (e) {
       toast.erro(mensagemErro(e))
+      return false
     }
   }
 
@@ -162,23 +235,25 @@ export default function Lancamentos() {
         titulo="Lançamentos"
         subtitulo={`${filtrados.length} ${filtrados.length === 1 ? 'registro' : 'registros'} no período`}
         acao={
-          <button className="btn btn-primario hidden md:inline-flex" onClick={abrirNovo}>
+          <button className="btn btn-primario hidden md:inline-flex" onClick={() => abrirNovo()}>
             <IconeMais tamanho={17} /> Novo
           </button>
         }
       />
 
-      {/* ─── Totais do período ──────────────────────────────────────── */}
+      {/* ─── Totais do período ──────────────────────────────────────────
+          O tamanho encolhe no celular e nada quebra linha: em 360 px
+          "−R$ 1.234,56" partia depois do "R$". */}
       <div className="grid grid-cols-3 gap-2 mb-3">
         <div className="cartao p-3">
           <p className="text-xs text-mudo">Receita</p>
-          <p className="text-base sm:text-lg font-bold text-receita tabular mt-0.5">
+          <p className="text-[0.9375rem] sm:text-lg font-bold text-receita tabular mt-0.5 whitespace-nowrap">
             {dinheiro(tt.receita)}
           </p>
         </div>
         <div className="cartao p-3">
           <p className="text-xs text-mudo">Despesa</p>
-          <p className="text-base sm:text-lg font-bold text-despesa tabular mt-0.5">
+          <p className="text-[0.9375rem] sm:text-lg font-bold text-despesa tabular mt-0.5 whitespace-nowrap">
             {dinheiro(tt.despesa)}
           </p>
         </div>
@@ -186,7 +261,7 @@ export default function Lancamentos() {
           <p className="text-xs text-mudo">Saldo</p>
           <p
             className={classes(
-              'text-base sm:text-lg font-bold tabular mt-0.5',
+              'text-[0.9375rem] sm:text-lg font-bold tabular mt-0.5 whitespace-nowrap',
               tt.saldo >= 0 ? 'text-receita' : 'text-despesa',
             )}
           >
@@ -214,7 +289,7 @@ export default function Lancamentos() {
                 className={classes(
                   'whitespace-nowrap rounded-lg px-3 min-h-9 text-xs font-medium border transition-colors',
                   periodo === id
-                    ? 'border-receita bg-receita/15 text-receita'
+                    ? 'border-receita bg-receita/15 text-receita-ink'
                     : 'border-borda bg-superficie2 text-ink2',
                 )}
               >
@@ -279,7 +354,7 @@ export default function Lancamentos() {
           titulo="Nenhum lançamento no período"
           descricao="Ajuste os filtros acima ou registre um novo lançamento."
           acao={
-            <button className="btn btn-primario" onClick={abrirNovo}>
+            <button className="btn btn-primario" onClick={() => abrirNovo()}>
               <IconeMais tamanho={17} /> Novo lançamento
             </button>
           }
@@ -290,7 +365,16 @@ export default function Lancamentos() {
           <div className="md:hidden">
             <Lista>
               {filtrados.map((l) => (
-                <ItemLista key={l.id} aoClicar={() => abrirEdicao(l)}>
+                <ItemLista
+                  key={l.id}
+                  aoClicar={() => abrirEdicao(l)}
+                  rotulo={`Editar ${l.descricao || l.categoria}`}
+                  acoes={
+                    <BotaoIcone rotulo="Repetir hoje" aoClicar={() => repetir(l)}>
+                      <IconeRepetir tamanho={17} />
+                    </BotaoIcone>
+                  }
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-semibold text-ink truncate">
@@ -349,7 +433,7 @@ export default function Lancamentos() {
                 { chave: 'qtd', texto: 'Qtd', alinhar: 'dir', largura: 90 },
                 { chave: 'valor', texto: 'Valor', alinhar: 'dir', largura: 120 },
                 { chave: 'sts', texto: 'Situação', alinhar: 'centro', largura: 150 },
-                { chave: 'acoes', texto: '', alinhar: 'dir', largura: 90 },
+                { chave: 'acoes', texto: '', alinhar: 'dir', largura: 130 },
               ]}
             >
               {filtrados.map((l) => (
@@ -387,21 +471,16 @@ export default function Lancamentos() {
                     )}
                   </td>
                   <td className="px-3 py-2">
-                    <div className="flex justify-end gap-1">
-                      <button
-                        onClick={() => abrirEdicao(l)}
-                        aria-label="Editar"
-                        className="grid h-8 w-8 place-items-center rounded-lg text-mudo hover:bg-elevado hover:text-ink"
-                      >
+                    <div className="flex justify-end gap-0.5">
+                      <BotaoIcone rotulo="Repetir hoje" aoClicar={() => repetir(l)}>
+                        <IconeRepetir tamanho={15} />
+                      </BotaoIcone>
+                      <BotaoIcone rotulo="Editar" aoClicar={() => abrirEdicao(l)}>
                         <IconeLapis tamanho={15} />
-                      </button>
-                      <button
-                        onClick={() => void excluir(l)}
-                        aria-label="Excluir"
-                        className="grid h-8 w-8 place-items-center rounded-lg text-mudo hover:bg-critico/15 hover:text-critico-ink"
-                      >
+                      </BotaoIcone>
+                      <BotaoIcone rotulo="Excluir" tom="perigo" aoClicar={() => void excluir(l)}>
                         <IconeLixeira tamanho={15} />
-                      </button>
+                      </BotaoIcone>
                     </div>
                   </td>
                 </tr>
@@ -426,24 +505,28 @@ export default function Lancamentos() {
         </>
       )}
 
-      <BotaoFlutuante aoClicar={abrirNovo} rotulo="Novo lançamento">
+      <BotaoFlutuante aoClicar={() => abrirNovo()} rotulo="Novo lançamento">
         <IconeMais tamanho={26} />
       </BotaoFlutuante>
 
       {formAberto && (
         <FormLancamento
           inicial={editando}
+          pre={preenchido}
+          confirmar={confirmar}
           aoFechar={() => setFormAberto(false)}
-          aoSalvar={async () => {
+          aoSalvar={async (salvo) => {
             await recarregar()
             setFormAberto(false)
-            toast.sucesso(editando ? 'Lançamento atualizado.' : 'Lançamento registrado.')
+            toast.sucesso(editando ? 'Lançamento atualizado.' : 'Lançamento registrado.', salvo)
           }}
           aoExcluir={
             editando
               ? async () => {
-                  setFormAberto(false)
-                  await excluir(editando)
+                  // pergunta ANTES de fechar: cancelar já fechou o formulário
+                  // e jogava fora o que estava digitado.
+                  const ok = await excluir(editando)
+                  if (ok) setFormAberto(false)
                 }
               : undefined
           }
@@ -465,13 +548,21 @@ export default function Lancamentos() {
 
 function FormLancamento({
   inicial,
+  pre,
+  confirmar,
   aoFechar,
   aoSalvar,
   aoExcluir,
 }: {
   inicial: Lancamento | null
+  pre?: PreLancamento | null
+  confirmar: (
+    titulo: string,
+    texto: string,
+    opcoes?: { rotuloOk?: string; perigo?: boolean },
+  ) => Promise<boolean>
   aoFechar: () => void
-  aoSalvar: () => Promise<void>
+  aoSalvar: (acao?: AcaoToast) => Promise<void>
   aoExcluir?: () => Promise<void>
 }) {
   const { clientes, lancamentos, producao } = useDados()
@@ -479,111 +570,249 @@ function FormLancamento({
   // custo por dúzia do período produtivo — serve de referência na hora de vender
   const custoRef = useMemo(() => {
     const j = janelaCusto(lancamentos, 90)
-    return analiseDuzia(lancamentos, producao, j.de, j.ate).custoPorDuzia
+    const a = analiseDuzia(lancamentos, producao, j.de, j.ate)
+    return a.confiavel ? a.custoPorDuzia : null
   }, [lancamentos, producao])
-  const [r, setR] = useState<Rascunho>(() =>
-    inicial
-      ? {
-          data: inicial.data,
-          tipo: inicial.tipo,
-          categoria: inicial.categoria,
-          descricao: inicial.descricao ?? '',
-          cliente_id: inicial.cliente_id ? String(inicial.cliente_id) : '',
-          quantidade: inicial.quantidade != null ? String(inicial.quantidade) : '',
-          unidade: inicial.unidade ?? 'unidade',
-          valor_unitario: inicial.valor_unitario != null ? String(inicial.valor_unitario) : '',
-          valor_total: String(inicial.valor_total),
-          forma_pagamento: inicial.forma_pagamento ?? 'Dinheiro',
-          observacoes: inicial.observacoes ?? '',
-          recebido: inicial.recebido,
-          data_recebimento: inicial.data_recebimento ?? hojeISO(),
-        }
-      : novoRascunho(),
-  )
+
+  // último preço praticado com cada cliente
+  const precos = useMemo(() => precoPorCliente(lancamentos), [lancamentos])
+
+  const [r, setR] = useState<Rascunho>(() => {
+    if (inicial) {
+      return {
+        data: inicial.data,
+        tipo: inicial.tipo,
+        categoria: inicial.categoria,
+        descricao: inicial.descricao ?? '',
+        cliente_id: inicial.cliente_id ? String(inicial.cliente_id) : '',
+        // ATENÇÃO: `paraCampo`, nunca `String(n)`. Com String(8.5) o campo
+        // recebia "8.5" e, ao salvar de novo, virava 85 — o valor era
+        // multiplicado por 10 a cada edição.
+        quantidade: paraCampo(inicial.quantidade),
+        unidade: inicial.unidade ?? 'unidade',
+        valor_unitario: paraCampoMoeda(inicial.valor_unitario),
+        valor_total: paraCampoMoeda(inicial.valor_total),
+        forma_pagamento: inicial.forma_pagamento ?? 'Dinheiro',
+        observacoes: inicial.observacoes ?? '',
+        recebido: inicial.recebido,
+        data_recebimento: inicial.data_recebimento ?? hojeISO(),
+      }
+    }
+    const base = novoRascunho()
+    if (!pre) return base
+    return {
+      ...base,
+      tipo: pre.tipo ?? base.tipo,
+      categoria: pre.categoria ?? base.categoria,
+      descricao: pre.descricao ?? base.descricao,
+      cliente_id: pre.cliente_id ? String(pre.cliente_id) : base.cliente_id,
+      quantidade: pre.quantidade != null ? paraCampo(pre.quantidade) : base.quantidade,
+      unidade: pre.unidade ?? base.unidade,
+      valor_unitario:
+        pre.valor_unitario != null ? paraCampoMoeda(pre.valor_unitario) : base.valor_unitario,
+      valor_total: pre.valor_total != null ? paraCampoMoeda(pre.valor_total) : base.valor_total,
+      forma_pagamento: pre.forma_pagamento ?? base.forma_pagamento,
+    }
+  })
+
   const [erros, setErros] = useState<Record<string, string>>({})
   const [erroGeral, setErroGeral] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
-  const [totalManual, setTotalManual] = useState(Boolean(inicial?.valor_total))
+  const [tocado, setTocado] = useState(false)
+  // §5.6: zero é um total legítimo. `Boolean(0)` é falso, então um lançamento
+  // de R$ 0,00 aberto para edição era recalculado e sobrescrito sozinho.
+  const [totalManual, setTotalManual] = useState(inicial != null || pre?.valor_total != null)
+  // a unidade só é ajustada automaticamente enquanto o usuário não escolher
+  const [unidadeManual, setUnidadeManual] = useState(
+    inicial != null || pre?.unidade != null,
+  )
 
-  const set = <K extends keyof Rascunho>(k: K, v: Rascunho[K]) =>
+  const set = <K extends keyof Rascunho>(k: K, v: Rascunho[K]) => {
+    setTocado(true)
     setR((old) => ({ ...old, [k]: v }))
+  }
 
   const categorias = r.tipo === 'Receita' ? CATEGORIAS_RECEITA : CATEGORIAS_DESPESA
   const vendaDeOvos = r.tipo === 'Receita' && r.categoria === CATEGORIA_OVOS
 
+  /* Categoria que veio do banco e não está na lista fixa: em vez de apagar o
+     campo (o usuário perdia a informação e tinha que adivinhar), a própria
+     categoria entra como opção. */
+  const opcoesCategoria = useMemo(() => {
+    const l = [...categorias]
+    if (r.categoria && !l.includes(r.categoria)) l.push(r.categoria)
+    return l
+  }, [categorias, r.categoria])
+
   // Ao trocar o tipo, limpa categoria que não pertence à nova lista
+  const tipoAnterior = useRef(r.tipo)
   useEffect(() => {
-    if (r.categoria && !categorias.includes(r.categoria)) set('categoria', '')
+    if (tipoAnterior.current === r.tipo) return
+    tipoAnterior.current = r.tipo
+    if (r.categoria && !categorias.includes(r.categoria)) {
+      setR((old) => ({ ...old, categoria: '' }))
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [r.tipo])
 
-  /* Venda de ovos é sempre lançada em dúzia — já entra assim.
-     É isso que permite calcular custo e margem por dúzia sem depender do
-     registro diário de postura. */
+  /* Venda de ovos é lançada em dúzia — já entra assim. É isso que permite
+     calcular custo e margem por dúzia sem depender do registro de postura.
+     Mas se o usuário TROCOU a unidade de propósito (vendeu 3 kg), o sistema
+     não pode desfazer a escolha por baixo: antes ele fazia isso em silêncio
+     e 3 kg viravam 3 dúzias no cálculo. */
   useEffect(() => {
-    if (vendaDeOvos && r.unidade !== 'dúzia' && r.unidade !== 'ovo') set('unidade', 'dúzia')
+    if (vendaDeOvos && !unidadeManual && r.unidade !== 'dúzia' && r.unidade !== 'ovo') {
+      setR((old) => ({ ...old, unidade: 'dúzia' }))
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vendaDeOvos])
+  }, [vendaDeOvos, unidadeManual])
 
-  // Cálculo automático Qtd × Valor unitário -> Total (sem sobrescrever digitação)
+  /* Cálculo automático Qtd × Valor unitário -> Total.
+     `ultimoAuto` guarda o último texto que o próprio cálculo escreveu. O
+     cálculo só mexe no campo enquanto o que está lá foi ele que colocou —
+     assim ele nunca apaga nem sobrescreve um total escrito à mão, e ao mesmo
+     tempo não deixa um total velho parado quando a quantidade é apagada. */
+  const ultimoAuto = useRef<string>('')
+
   useEffect(() => {
     if (totalManual) return
     const q = paraNumero(r.quantidade)
     const vu = paraNumero(r.valor_unitario)
-    if (q != null && vu != null) {
-      const t = (q * vu).toFixed(2)
-      setR((old) => (old.valor_total === t ? old : { ...old, valor_total: t }))
-    }
+    // texto no padrão brasileiro: "16,00". Antes era `toFixed(2)` = "16.00",
+    // e o leitor de número entendia o ponto como separador de milhar — era
+    // exatamente aqui que R$ 8,00 virava R$ 800,00.
+    const alvo = q != null && vu != null ? paraCampoMoeda(arredondar(q * vu)) : ''
+    setR((old) => {
+      if (old.valor_total === alvo) return old
+      if (old.valor_total !== '' && old.valor_total !== ultimoAuto.current) return old
+      ultimoAuto.current = alvo
+      return { ...old, valor_total: alvo }
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [r.quantidade, r.valor_unitario, totalManual])
+
+  /* Quando o total foi escrito à mão e não bate mais com quantidade × valor
+     unitário, oferecemos o recálculo em vez de fazer por conta própria. */
+  const totalCalculado = (() => {
+    const q = paraNumero(r.quantidade)
+    const vu = paraNumero(r.valor_unitario)
+    if (q == null || vu == null) return null
+    return arredondar(q * vu)
+  })()
+  const totalDivergente =
+    totalCalculado != null &&
+    r.valor_total.trim() !== '' &&
+    paraNumero(r.valor_total) !== totalCalculado
+
+  /* Preço que este cliente pagou da última vez. */
+  const precoCliente = r.cliente_id ? precos.get(Number(r.cliente_id)) : undefined
+
+  function usarPrecoDoCliente() {
+    if (!precoCliente) return
+    setTocado(true)
+    ultimoAuto.current = r.valor_total
+    setTotalManual(false)
+    setR((old) => ({
+      ...old,
+      valor_unitario: paraCampoMoeda(precoCliente.precoPorDuzia),
+      unidade: 'dúzia',
+      quantidade: old.quantidade.trim() === '' ? paraCampo(precoCliente.duzias) : old.quantidade,
+    }))
+  }
 
   function validar(): boolean {
     const e: Record<string, string> = {}
     if (!dataValida(r.data)) e.data = 'Informe uma data válida.'
+    else if (dataNoFuturo(r.data)) e.data = 'A data não pode ser no futuro.'
     if (!r.categoria) e.categoria = 'Escolha uma categoria.'
 
     // §5.6: zero é um valor legítimo — o teste é "existe?", não "é diferente de zero?"
     const total = paraNumero(r.valor_total)
-    if (total == null) e.valor_total = 'Informe o valor total, ou quantidade e valor unitário.'
+    if (r.valor_total.trim() === '')
+      e.valor_total = 'Informe o valor total, ou quantidade e valor unitário.'
+    else if (total == null) e.valor_total = 'Valor inválido. Use vírgula: 8,50'
     else if (total < 0) e.valor_total = 'O valor não pode ser negativo.'
 
     const q = paraNumero(r.quantidade)
     if (r.quantidade.trim() && q == null) e.quantidade = 'Quantidade inválida.'
     else if (q != null && q < 0) e.quantidade = 'A quantidade não pode ser negativa.'
 
-    if (r.tipo === 'Receita' && r.recebido && !dataValida(r.data_recebimento))
-      e.data_recebimento = 'Informe a data do recebimento.'
+    // faltava validar: o banco recusava e o erro aparecia em inglês
+    const vu = paraNumero(r.valor_unitario)
+    if (r.valor_unitario.trim() && vu == null) e.valor_unitario = 'Valor inválido.'
+    else if (vu != null && vu < 0) e.valor_unitario = 'O valor não pode ser negativo.'
+
+    if (r.tipo === 'Receita' && r.recebido) {
+      if (!dataValida(r.data_recebimento)) e.data_recebimento = 'Informe a data do recebimento.'
+      else if (dataNoFuturo(r.data_recebimento))
+        e.data_recebimento = 'A data não pode ser no futuro.'
+      else if (dataValida(r.data) && r.data_recebimento < r.data)
+        e.data_recebimento = 'O recebimento não pode ser antes da venda.'
+    }
 
     setErros(e)
     return Object.keys(e).length === 0
   }
 
+  async function fecharComGuarda() {
+    if (!tocado || salvando) {
+      aoFechar()
+      return
+    }
+    const ok = await confirmar(
+      'Descartar o que você digitou?',
+      'O lançamento não foi salvo. Se fechar agora, os dados preenchidos são perdidos.',
+      { rotuloOk: 'Descartar', perigo: true },
+    )
+    if (ok) aoFechar()
+  }
+
   async function salvar() {
+    if (salvando) return
     setErroGeral(null)
     if (!validar()) return // formulário continua aberto
     setSalvando(true)
     try {
       const receita = r.tipo === 'Receita'
-      await gravar.lancamento(
-        {
-          data: r.data,
-          tipo: r.tipo,
-          categoria: r.categoria,
-          descricao: r.descricao.trim() || null,
-          cliente_id: receita && r.cliente_id ? Number(r.cliente_id) : null,
-          quantidade: paraNumero(r.quantidade),
-          unidade: r.quantidade.trim() ? r.unidade : null,
-          valor_unitario: paraNumero(r.valor_unitario),
-          valor_total: paraNumero(r.valor_total)!,
-          forma_pagamento: r.forma_pagamento || null,
-          observacoes: r.observacoes.trim() || null,
-          // Despesa: o banco força recebido=true e data_recebimento=data.
-          recebido: receita ? r.recebido : true,
-          data_recebimento: receita ? (r.recebido ? r.data_recebimento : null) : r.data,
-        },
-        inicial?.id,
-      )
-      await aoSalvar()
+      const qtd = paraNumero(r.quantidade)
+      const total = arredondar(paraNumero(r.valor_total)!)
+      const dados = {
+        data: r.data,
+        tipo: r.tipo,
+        categoria: r.categoria,
+        descricao: r.descricao.trim() || null,
+        cliente_id: receita && r.cliente_id ? Number(r.cliente_id) : null,
+        quantidade: qtd,
+        unidade: qtd != null ? r.unidade : null,
+        valor_unitario: paraNumero(r.valor_unitario),
+        valor_total: total,
+        forma_pagamento: r.forma_pagamento || null,
+        observacoes: r.observacoes.trim() || null,
+        // Despesa: o banco força recebido=true e data_recebimento=data.
+        recebido: receita ? r.recebido : true,
+        data_recebimento: receita ? (r.recebido ? r.data_recebimento : null) : r.data,
+      }
+      await gravar.lancamento(dados, inicial?.id)
+
+      // Recibo no WhatsApp: só quando é venda e o cliente tem telefone.
+      const cli = dados.cliente_id ? (clientes.find((c) => c.id === dados.cliente_id) ?? null) : null
+      const fone = telefoneWhatsApp(cli?.telefone)
+      const acao: AcaoToast | undefined =
+        receita && cli && fone
+          ? {
+              rotulo: 'WhatsApp',
+              aoClicar: () => {
+                const texto = reciboVenda({ ...(dados as Lancamento), id: inicial?.id ?? 0 }, cli)
+                window.open(
+                  `https://wa.me/${fone}?text=${encodeURIComponent(texto)}`,
+                  '_blank',
+                  'noopener,noreferrer',
+                )
+              },
+            }
+          : undefined
+
+      await aoSalvar(acao)
     } catch (e) {
       setErroGeral(mensagemErro(e)) // continua aberto, nada é perdido
     } finally {
@@ -608,7 +837,7 @@ function FormLancamento({
   return (
     <Modal
       aberto
-      aoFechar={aoFechar}
+      aoFechar={() => void fecharComGuarda()}
       titulo={inicial ? 'Editar lançamento' : 'Novo lançamento'}
       rodape={
         <>
@@ -621,12 +850,23 @@ function FormLancamento({
             >
               <IconeLixeira tamanho={16} />
               <span className="hidden sm:inline">Excluir</span>
+              <span className="sr-only sm:hidden">Excluir</span>
             </button>
           )}
-          <button type="button" className="btn btn-neutro" onClick={aoFechar} disabled={salvando}>
+          <button
+            type="button"
+            className="btn btn-neutro"
+            onClick={() => void fecharComGuarda()}
+            disabled={salvando}
+          >
             Cancelar
           </button>
-          <button type="button" className="btn btn-primario" onClick={() => void salvar()} disabled={salvando}>
+          <button
+            type="button"
+            className="btn btn-primario"
+            onClick={() => void salvar()}
+            disabled={salvando}
+          >
             {salvando ? 'Salvando…' : 'Salvar'}
           </button>
         </>
@@ -649,8 +889,8 @@ function FormLancamento({
                   'rounded-xl border-2 px-3 py-3 text-sm font-semibold transition-colors',
                   r.tipo === t
                     ? t === 'Receita'
-                      ? 'border-receita bg-receita/15 text-receita'
-                      : 'border-despesa bg-despesa/15 text-despesa'
+                      ? 'border-receita bg-receita/15 text-receita-ink'
+                      : 'border-despesa bg-despesa/15 text-despesa-ink'
                     : 'border-borda bg-superficie2 text-mudo',
                 )}
               >
@@ -665,6 +905,7 @@ function FormLancamento({
             rotulo={r.tipo === 'Receita' ? 'Data da venda' : 'Data da compra'}
             type="date"
             value={r.data}
+            max={hojeISO()}
             onChange={(e) => set('data', e.target.value)}
             erro={erros.data}
             obrigatorio
@@ -673,7 +914,7 @@ function FormLancamento({
             rotulo="Categoria"
             value={r.categoria}
             onChange={(e) => set('categoria', e.target.value)}
-            opcoes={categorias}
+            opcoes={opcoesCategoria}
             vazio="Escolha…"
             erro={erros.categoria}
             obrigatorio
@@ -688,78 +929,108 @@ function FormLancamento({
         />
 
         {r.tipo === 'Receita' && clientes.length > 0 && (
-          <Selecao
-            rotulo="Cliente"
-            value={r.cliente_id}
-            onChange={(e) => set('cliente_id', e.target.value)}
-            opcoes={clientes.map((c) => ({ valor: String(c.id), texto: c.nome }))}
-            vazio="Sem cliente"
-            dica="Vincular o cliente faz a venda aparecer no histórico dele."
-          />
+          <div className="space-y-2">
+            <Selecao
+              rotulo="Cliente"
+              value={r.cliente_id}
+              onChange={(e) => set('cliente_id', e.target.value)}
+              opcoes={clientes.map((c) => ({ valor: String(c.id), texto: c.nome }))}
+              vazio="Sem cliente"
+              dica="Vincular o cliente faz a venda aparecer no histórico dele."
+            />
+            {precoCliente && (
+              <button
+                type="button"
+                onClick={usarPrecoDoCliente}
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-receita/40 bg-receita/10 px-3.5 py-2.5 text-left min-h-11"
+              >
+                <span className="min-w-0 text-xs text-ink2">
+                  Última venda em {dataBR(precoCliente.data)}:{' '}
+                  <strong className="text-receita">
+                    {dinheiro(precoCliente.precoPorDuzia)} a dúzia
+                  </strong>
+                </span>
+                <span className="shrink-0 text-xs font-semibold text-receita">Usar</span>
+              </button>
+            )}
+          </div>
         )}
 
         {/* Quantidade × valor unitário */}
         <div className="rounded-xl border border-borda bg-superficie2/50 p-3 space-y-3">
           <div className="grid grid-cols-3 gap-2">
-            <Texto
+            <CampoNumero
               rotulo="Quantidade"
-              inputMode="decimal"
-              value={r.quantidade}
-              onChange={(e) => {
-                set('quantidade', e.target.value)
-                setTotalManual(false)
+              valor={r.quantidade}
+              aoMudar={(v, digitado) => {
+                set('quantidade', v)
+                if (digitado) setTotalManual(false)
               }}
               placeholder="2"
+              semPrevia
               erro={erros.quantidade}
             />
             <Selecao
               rotulo="Unidade"
               value={r.unidade}
-              onChange={(e) => set('unidade', e.target.value)}
+              onChange={(e) => {
+                setUnidadeManual(true)
+                set('unidade', e.target.value)
+              }}
               opcoes={UNIDADES}
             />
-            <Texto
+            <CampoNumero
               rotulo="Valor unit."
-              inputMode="decimal"
-              value={r.valor_unitario}
-              onChange={(e) => {
-                set('valor_unitario', e.target.value)
-                setTotalManual(false)
+              valor={r.valor_unitario}
+              aoMudar={(v, digitado) => {
+                set('valor_unitario', v)
+                if (digitado) setTotalManual(false)
               }}
               placeholder="8,00"
+              moeda
+              semPrevia
+              erro={erros.valor_unitario}
             />
           </div>
 
-          <div>
-            <label className="rotulo" htmlFor="campo-total">
-              Valor total <span className="text-critico-ink">*</span>
-            </label>
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-mudo text-sm">R$</span>
-              <input
-                id="campo-total"
-                inputMode="decimal"
-                className="campo pl-9 text-lg font-bold"
-                value={r.valor_total}
-                onChange={(e) => {
-                  set('valor_total', e.target.value)
-                  setTotalManual(true)
-                }}
-                placeholder="0,00"
-                aria-invalid={erros.valor_total ? 'true' : undefined}
-              />
-            </div>
-            {erros.valor_total ? (
-              <p className="text-xs text-critico-ink mt-1">{erros.valor_total}</p>
-            ) : (
-              <p className="text-xs text-mudo mt-1">
-                {totalManual
-                  ? 'Valor informado direto.'
-                  : 'Calculado automaticamente por quantidade × valor unitário.'}
-                {totalPrevisto != null && ` = ${dinheiro(totalPrevisto)}`}
-              </p>
-            )}
-          </div>
+          <CampoNumero
+            rotulo="Valor total"
+            valor={r.valor_total}
+            aoMudar={(v, digitado) => {
+              set('valor_total', v)
+              if (digitado) setTotalManual(true)
+            }}
+            placeholder="0,00"
+            prefixo="R$"
+            moeda
+            destaque
+            obrigatorio
+            erro={erros.valor_total}
+            dica={
+              totalManual
+                ? 'Valor informado direto.'
+                : 'Calculado por quantidade × valor unitário.'
+            }
+          />
+
+          {totalDivergente && (
+            <button
+              type="button"
+              onClick={() => {
+                const t = paraCampoMoeda(totalCalculado!)
+                ultimoAuto.current = t
+                setTotalManual(false)
+                set('valor_total', t)
+              }}
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-borda bg-superficie2 px-3.5 py-2.5 text-left min-h-11"
+            >
+              <span className="min-w-0 text-xs text-mudo">
+                Quantidade × valor unitário dá{' '}
+                <strong className="text-ink2">{dinheiro(totalCalculado!)}</strong>
+              </span>
+              <span className="shrink-0 text-xs font-semibold text-receita-ink">Usar</span>
+            </button>
+          )}
 
           {/* Venda de ovos: compara o preço desta venda com o custo apurado */}
           {vendaDeOvos && precoDaVenda != null && (
@@ -769,12 +1040,12 @@ function FormLancamento({
                 custoRef == null
                   ? 'border-borda bg-superficie2/60 text-mudo'
                   : precoDaVenda >= custoRef
-                    ? 'border-ok/40 bg-ok/10 text-ok'
-                    : 'border-atencao/45 bg-atencao/10 text-atencao',
+                    ? 'border-ok/40 bg-ok/10 text-ok-ink'
+                    : 'border-atencao/45 bg-atencao/10 text-atencao-ink',
               )}
             >
               <p className="font-semibold">{dinheiro(precoDaVenda)} por dúzia</p>
-              {custoRef != null && (
+              {custoRef != null ? (
                 <p className="mt-0.5 text-xs opacity-90">
                   {precoDaVenda >= custoRef ? (
                     <>
@@ -787,6 +1058,10 @@ function FormLancamento({
                       {dinheiro(custoRef - precoDaVenda)} a dúzia.
                     </>
                   )}
+                </p>
+              ) : (
+                <p className="mt-0.5 text-xs opacity-90">
+                  Ainda não há vendas suficientes no período para calcular o custo da dúzia.
                 </p>
               )}
             </div>
@@ -819,6 +1094,7 @@ function FormLancamento({
                 rotulo="Data do recebimento"
                 type="date"
                 value={r.data_recebimento}
+                max={hojeISO()}
                 onChange={(e) => set('data_recebimento', e.target.value)}
                 erro={erros.data_recebimento}
               />

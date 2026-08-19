@@ -4,25 +4,29 @@ import { mensagemErro } from '../lib/supabase'
 import {
   classes,
   dataBR,
+  dataNoFuturo,
   dataValida,
   dinheiro,
   hojeISO,
+  paraCampo,
   paraNumero,
   quantidade as fmtQtd,
 } from '../lib/formato'
+import { coberturaEstoque } from '../lib/calculos'
 import {
   CATEGORIAS_ESTOQUE,
   UNIDADES,
   type EstoqueProduto,
   type TipoMov,
 } from '../lib/tipos'
-import { CartaoMetrica, ItemLista, Lista } from '../componentes/Cartoes'
+import { BotaoIcone, CartaoMetrica, ItemLista, Lista } from '../componentes/Cartoes'
 import {
   Abas,
   AreaTexto,
   Aviso,
   BotaoFlutuante,
   Cabecalho,
+  CampoNumero,
   Modal,
   Selecao,
   Selo,
@@ -54,6 +58,15 @@ export default function Estoque() {
   const baixos = saldos.filter(
     (p) => Number(p.estoque_minimo) > 0 && Number(p.saldo) >= 0 && Number(p.saldo) <= Number(p.estoque_minimo),
   )
+
+  /* Quantos dias ainda dá, pelo consumo real dos últimos 60 dias. É mais
+     útil que o "estoque mínimo", que exige adivinhar o número certo e só
+     avisa quando já chegou no fundo. */
+  const cobertura = useMemo(
+    () => coberturaEstoque(saldos, movimentacoes, 60),
+    [saldos, movimentacoes],
+  )
+  const acabando = cobertura.filter((c) => c.diasRestantes != null && c.diasRestantes <= 14)
 
   const nomeProduto = (id: number) => produtos.find((p) => p.id === id)?.nome ?? '—'
   const unidadeProduto = (id: number) => produtos.find((p) => p.id === id)?.unidade ?? ''
@@ -128,6 +141,25 @@ export default function Estoque() {
           </Aviso>
         </div>
       )}
+      {acabando.length > 0 && (
+        <div className="mb-3">
+          <Aviso tom="atencao">
+            <p className="font-semibold">Vai acabar em breve</p>
+            <ul className="mt-1 space-y-0.5 text-xs opacity-90">
+              {acabando.map((c) => (
+                <li key={c.produto.id}>
+                  <strong>{c.produto.nome}</strong>: {fmtQtd(Number(c.produto.saldo))}{' '}
+                  {c.produto.unidade} — dá para {c.diasRestantes}{' '}
+                  {c.diasRestantes === 1 ? 'dia' : 'dias'}, acaba em {dataBR(c.dataFim)}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-xs opacity-75">
+              Conta feita pelo consumo médio das saídas dos últimos 60 dias.
+            </p>
+          </Aviso>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-2.5 mb-4">
         <CartaoMetrica rotulo="Produtos" valor={String(produtos.length)} />
@@ -190,15 +222,23 @@ export default function Estoque() {
                   </div>
                   <div className="flex items-center gap-2 mt-2">
                     {saldo < 0 && <Selo tom="critico">Negativo</Selo>}
+                    {(() => {
+                      const c = cobertura.find((x) => x.produto.id === p.id)
+                      return c?.diasRestantes != null ? (
+                        <Selo tom={c.urgente ? 'atencao' : 'neutro'}>
+                          {c.diasRestantes} {c.diasRestantes === 1 ? 'dia' : 'dias'}
+                        </Selo>
+                      ) : null
+                    })()}
                     <button
                       onClick={() => setFormProduto(produtos.find((x) => x.id === p.id) ?? null)}
-                      className="text-xs text-mudo hover:text-ink flex items-center gap-1 min-h-9 pr-2"
+                      className="text-xs text-mudo hover:text-ink flex items-center gap-1 min-h-11 pr-2"
                     >
                       <IconeLapis tamanho={13} /> editar produto
                     </button>
                     <button
                       onClick={() => void excluirProduto(p)}
-                      className="text-xs text-mudo hover:text-critico-ink flex items-center gap-1 ml-auto min-h-9 pl-2"
+                      className="text-xs text-mudo hover:text-critico-ink flex items-center gap-1 ml-auto min-h-11 pl-2"
                     >
                       <IconeLixeira tamanho={13} /> excluir
                     </button>
@@ -242,18 +282,20 @@ export default function Estoque() {
                   {m.custo_unitario != null && (
                     <p className="text-xs text-mudo">{dinheiro(Number(m.custo_unitario))}/un</p>
                   )}
-                  <button
-                    onClick={() =>
-                      void excluirMov(
-                        m.id,
-                        `${m.tipo} de ${fmtQtd(Number(m.quantidade))} ${unidadeProduto(m.produto_id)} de ${nomeProduto(m.produto_id)} em ${dataBR(m.data)}.`,
-                      )
-                    }
-                    aria-label="Excluir"
-                    className="mt-1 grid h-7 w-7 place-items-center rounded-lg text-mudo hover:bg-critico/15 hover:text-critico-ink ml-auto"
-                  >
-                    <IconeLixeira tamanho={14} />
-                  </button>
+                  <div className="mt-1 flex justify-end">
+                    <BotaoIcone
+                      rotulo="Excluir movimentação"
+                      tom="perigo"
+                      aoClicar={() =>
+                        void excluirMov(
+                          m.id,
+                          `${m.tipo} de ${fmtQtd(Number(m.quantidade))} ${unidadeProduto(m.produto_id)} de ${nomeProduto(m.produto_id)} em ${dataBR(m.data)}.`,
+                        )
+                      }
+                    >
+                      <IconeLixeira tamanho={15} />
+                    </BotaoIcone>
+                  </div>
                 </div>
               </div>
             </ItemLista>
@@ -309,12 +351,18 @@ function FormProduto({
   const [nome, setNome] = useState(inicial?.nome ?? '')
   const [categoria, setCategoria] = useState(inicial?.categoria ?? 'Ração')
   const [unidade, setUnidade] = useState(inicial?.unidade ?? 'kg')
-  const [minimo, setMinimo] = useState(inicial?.estoque_minimo ? String(inicial.estoque_minimo) : '')
+  // paraCampo, não String(): String(2.5) = "2.5" e ao salvar virava 25
+  const [minimo, setMinimo] = useState(paraCampo(inicial?.estoque_minimo))
   const [erro, setErro] = useState<string | null>(null)
   const [erroNome, setErroNome] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
 
+  const { movimentacoes } = useDados()
+  const nMovs = inicial ? movimentacoes.filter((m) => m.produto_id === inicial.id).length : 0
+  const trocouUnidade = !!inicial && unidade !== inicial.unidade
+
   async function salvar() {
+    if (salvando) return
     setErro(null)
     if (!nome.trim()) return setErroNome('Informe o nome do produto.')
     setErroNome(null)
@@ -378,14 +426,22 @@ function FormProduto({
             dica="Fixa para o produto."
           />
         </div>
-        <Texto
+        <CampoNumero
           rotulo="Estoque mínimo"
-          inputMode="decimal"
-          value={minimo}
-          onChange={(e) => setMinimo(e.target.value)}
+          valor={minimo}
+          aoMudar={setMinimo}
+          sufixo={unidade}
           placeholder="0"
           dica="Avisa quando o saldo chegar nesse nível. Deixe vazio para não avisar."
         />
+        {trocouUnidade && nMovs > 0 && (
+          <Aviso tom="atencao">
+            Trocar a unidade não converte nada: as {nMovs}{' '}
+            {nMovs === 1 ? 'movimentação já registrada passa' : 'movimentações já registradas passam'}{' '}
+            a ser lidas em <strong>{unidade}</strong> em vez de{' '}
+            <strong>{inicial?.unidade}</strong>, e o custo médio muda junto.
+          </Aviso>
+        )}
         <div className="rounded-xl border border-borda bg-superficie2/50 px-3.5 py-2.5 text-xs text-mudo">
           A unidade é única por produto. Se você compra em saco e usa em kg, cadastre em kg e
           converta na entrada — assim o saldo nunca se divide em duas linhas.
@@ -419,11 +475,21 @@ function FormMovimentacao({
   const saldoDepois = tipo === 'Entrada' ? saldoAtual + q : saldoAtual - q
 
   async function salvar() {
+    if (salvando) return
     const e: Record<string, string> = {}
     if (!produtoId) e.produto = 'Escolha o produto.'
     if (!dataValida(data)) e.data = 'Data inválida.'
+    else if (dataNoFuturo(data)) e.data = 'A data não pode ser no futuro.'
     const n = paraNumero(qtd)
     if (n == null || n <= 0) e.qtd = 'Informe uma quantidade maior que zero.'
+    const c = paraNumero(custo)
+    if (tipo === 'Entrada') {
+      // Entrada sem custo entrava como R$ 0,00 no numerador do custo médio,
+      // mas a quantidade contava no denominador — e o custo médio do produto
+      // ficava permanentemente pela metade.
+      if (!custo.trim()) e.custo = 'Informe quanto custou a unidade.'
+      else if (c == null || c < 0) e.custo = 'Custo inválido.'
+    }
     setErros(e)
     if (Object.keys(e).length) return
 
@@ -486,7 +552,7 @@ function FormMovimentacao({
                   'rounded-xl border-2 px-3 py-2.5 text-sm font-semibold transition-colors',
                   tipo === t
                     ? t === 'Entrada'
-                      ? 'border-receita bg-receita/15 text-receita'
+                      ? 'border-receita bg-receita/15 text-receita-ink'
                       : 'border-borda-forte bg-elevado text-ink'
                     : 'border-borda bg-superficie2 text-mudo',
                 )}
@@ -501,28 +567,32 @@ function FormMovimentacao({
           <Texto
             rotulo="Data"
             type="date"
+            max={hojeISO()}
             value={data}
             onChange={(e) => setData(e.target.value)}
             erro={erros.data}
           />
-          <Texto
+          <CampoNumero
             rotulo={`Quantidade${produto ? ` (${produto.unidade})` : ''}`}
-            inputMode="decimal"
-            value={qtd}
-            onChange={(e) => setQtd(e.target.value)}
+            valor={qtd}
+            aoMudar={setQtd}
+            sufixo={produto?.unidade}
             erro={erros.qtd}
             obrigatorio
           />
         </div>
 
         {tipo === 'Entrada' && (
-          <Texto
+          <CampoNumero
             rotulo="Custo unitário"
-            inputMode="decimal"
-            value={custo}
-            onChange={(e) => setCusto(e.target.value)}
+            valor={custo}
+            aoMudar={setCusto}
+            moeda
+            prefixo="R$"
             placeholder="2,50"
-            dica="Usado para calcular o custo médio do estoque."
+            erro={erros.custo}
+            obrigatorio
+            dica="Entra na conta do custo médio do estoque."
           />
         )}
 

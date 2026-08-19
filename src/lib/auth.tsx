@@ -39,7 +39,14 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
       sessao,
       carregando,
       sair: async () => {
-        await sb().auth.signOut()
+        /* `signOut` DEVOLVE { error } em vez de lançar: sem este teste uma
+           falha ao sair passava em silêncio e a tela continuava logada.
+           `scope: 'local'` desconecta só este aparelho — no padrão global,
+           sair no celular derrubava a sessão do computador no meio de uma
+           edição. */
+        const { error } = await sb().auth.signOut({ scope: 'local' })
+        if (error) throw error
+        setSessao(null)
       },
     }),
     [sessao, carregando],

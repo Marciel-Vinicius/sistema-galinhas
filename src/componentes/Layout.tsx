@@ -16,6 +16,7 @@ import {
   IconeRelatorio,
   IconeRelogio,
   IconeRemedio,
+  IconeX,
 } from './Icones'
 
 type Item = {
@@ -68,6 +69,23 @@ export default function Layout() {
   const dist = useDistintivos()
   const [menuAberto, setMenuAberto] = useState(false)
 
+  /* Esc fecha a folha "Mais" e o fundo para de rolar enquanto ela está
+     aberta — as duas coisas que o Modal do sistema já fazia e esta folha,
+     por ser feita à mão, não fazia. */
+  useEffect(() => {
+    if (!menuAberto) return
+    const antes = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuAberto(false)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = antes
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [menuAberto])
+
   useEffect(() => {
     setMenuAberto(false)
   }, [local.pathname])
@@ -79,7 +97,7 @@ export default function Layout() {
       {/* ─── Barra lateral (desktop) ─────────────────────────────────── */}
       <aside className="hidden md:flex fixed inset-y-0 left-0 w-60 flex-col border-r border-borda bg-superficie">
         <div className="flex items-center gap-2.5 px-4 h-16 border-b border-borda">
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-receita/15 text-receita">
+          <span className="grid h-9 w-9 place-items-center rounded-lg bg-receita/15 text-receita-ink">
             <IconeGalinha tamanho={20} />
           </span>
           <div className="min-w-0">
@@ -142,9 +160,16 @@ export default function Layout() {
         </div>
       </nav>
 
-      {/* ─── Folha "Mais" (celular) ──────────────────────────────────── */}
+      {/* ─── Folha "Mais" (celular) ──────────────────────────────────────
+          Tinha aparência de diálogo mas não era um: Esc não fechava, o foco
+          continuava passeando pela página atrás e o fundo rolava junto. */}
       {menuAberto && (
-        <div className="md:hidden fixed inset-0 z-50 flex items-end">
+        <div
+          className="md:hidden fixed inset-0 z-50 flex items-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mais opções"
+        >
           <div
             className="absolute inset-0 bg-black/65"
             onClick={() => setMenuAberto(false)}
@@ -157,9 +182,19 @@ export default function Layout() {
             <div className="flex justify-center pb-2">
               <div className="h-1 w-10 rounded-full bg-borda-forte" />
             </div>
-            <p className="px-4 pb-2 text-xs font-semibold uppercase tracking-wide text-mudo">
-              Mais opções
-            </p>
+            <div className="flex items-center justify-between px-4 pb-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-mudo">
+                Mais opções
+              </p>
+              <button
+                type="button"
+                onClick={() => setMenuAberto(false)}
+                aria-label="Fechar"
+                className="grid h-11 w-11 -mr-2 place-items-center rounded-lg text-mudo"
+              >
+                <IconeX tamanho={18} />
+              </button>
+            </div>
             <div className="grid grid-cols-3 gap-1.5 px-3">
               {SECUNDARIOS.map((i) => {
                 const n = i.distintivo ? dist[i.distintivo] : 0
@@ -170,7 +205,7 @@ export default function Layout() {
                     className={({ isActive }) =>
                       classes(
                         'relative flex flex-col items-center gap-2 rounded-xl px-2 py-3.5 text-center',
-                        isActive ? 'bg-receita/15 text-receita' : 'bg-superficie2 text-ink2',
+                        isActive ? 'bg-receita/15 text-receita-ink' : 'bg-superficie2 text-ink2',
                       )
                     }
                   >
@@ -199,7 +234,7 @@ function ItemLateral({ item, n }: { item: Item; n: number }) {
       className={({ isActive }) =>
         classes(
           'flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
-          isActive ? 'bg-receita/15 text-receita' : 'text-ink2 hover:bg-elevado hover:text-ink',
+          isActive ? 'bg-receita/15 text-receita-ink' : 'text-ink2 hover:bg-elevado hover:text-ink',
         )
       }
     >

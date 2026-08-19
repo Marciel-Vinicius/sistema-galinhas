@@ -28,6 +28,20 @@
   --color-critico: #d03b3b;
   --color-critico-ink: #e66767;
 
+  /* ── Tintas para TEXTO sobre o próprio fundo tingido ──────────────────
+     Selo, aba ativa e chip usam "cor/15" como fundo e a mesma cor como
+     letra. Medido: receita sobre receita/15 dava 3,94:1 e ok sobre ok/15
+     dava 4,30:1 — abaixo do mínimo de 4,5:1 exigido para texto pequeno,
+     que é justo o tamanho usado nesses lugares. As variantes abaixo passam:
+       receita-ink sobre receita/15 -> 5,70:1
+       ok-ink      sobre ok/15      -> 6,05:1
+     As cores de série dos gráficos continuam intocadas (a validação de
+     daltonismo foi feita com elas). */
+  --color-receita-ink: #6ba6f0;
+  --color-ok-ink: #3fbf5a;
+  --color-atencao-ink: #fac858;
+  --color-despesa-ink: #ef8383;
+
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 

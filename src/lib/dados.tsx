@@ -35,6 +35,55 @@ interface Base {
   saude: Saude[]
 }
 
+/** Tamanho da página. O PostgREST corta em 1000 linhas por padrão. */
+const PAGINA = 1000
+/** Depois disso a rede é dada como perdida. Sem isto o carregamento podia
+    ficar girando para sempre num sinal fraco, sem erro e sem saída. */
+const TEMPO_LIMITE_MS = 25_000
+
+interface ConsultaPaginavel<T> {
+  range: (de: number, ate: number) => PromiseLike<{ data: T[] | null; error: unknown }>
+}
+
+/**
+ * Lê a tabela inteira, de mil em mil.
+ *
+ * Um `select('*')` simples devolvia no máximo 1000 linhas e NÃO avisava: o
+ * DRE, os gráficos e o próprio backup passariam a mostrar menos do que existe
+ * assim que a base crescesse, sem nenhum sinal de que algo estava faltando.
+ */
+async function buscarTudo<T>(consulta: ConsultaPaginavel<T>): Promise<T[]> {
+  const tudo: T[] = []
+  for (let de = 0; ; de += PAGINA) {
+    const { data, error } = await consulta.range(de, de + PAGINA - 1)
+    if (error) throw error
+    const lote = data ?? []
+    tudo.push(...lote)
+    if (lote.length < PAGINA) return tudo
+    // trava de segurança: 200 mil linhas já é muito além do uso previsto
+    if (tudo.length >= PAGINA * 200) return tudo
+  }
+}
+
+function comLimite<T>(p: Promise<T>, ms = TEMPO_LIMITE_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(
+      () => reject(new Error('A conexão demorou demais. Verifique a internet e tente de novo.')),
+      ms,
+    )
+    p.then(
+      (v) => {
+        clearTimeout(t)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(t)
+        reject(e)
+      },
+    )
+  })
+}
+
 const VAZIO: Base = {
   lancamentos: [],
   clientes: [],
@@ -67,37 +116,47 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  /* Cada chamada recebe um número. Só a MAIS RECENTE tem direito de escrever
+     no estado: sem isso, uma resposta antiga que chegasse atrasada (comum em
+     3G) sobrescrevia a nova e um registro recém-excluído reaparecia na tela. */
+  const sequencia = useRef(0)
+
   const recarregar = useCallback(async () => {
+    const meu = ++sequencia.current
     setErro(null)
     try {
       const c = sb()
-      const [lanc, cli, lot, prod, prd, sal, mov, sau] = await Promise.all([
-        c.from('lancamentos').select('*').order('data', { ascending: false }).order('id', { ascending: false }),
-        c.from('clientes').select('*').order('nome'),
-        c.from('lotes').select('*').order('data_entrada', { ascending: false }),
-        c.from('producao_ovos').select('*').order('data', { ascending: false }),
-        c.from('estoque_produtos').select('*').order('nome'),
-        c.from('vw_estoque_saldo').select('*').order('nome'),
-        c.from('estoque_mov').select('*').order('data', { ascending: false }).order('id', { ascending: false }),
-        c.from('saude').select('*').order('data', { ascending: false }),
-      ])
-      const falha = [lanc, cli, lot, prod, prd, sal, mov, sau].find((r) => r.error)
-      if (falha?.error) throw falha.error
-      if (!montado.current) return
+      const [lanc, cli, lot, prod, prd, sal, mov, sau] = await comLimite(
+        Promise.all([
+          buscarTudo<Lancamento>(
+            c.from('lancamentos').select('*').order('data', { ascending: false }).order('id', { ascending: false }),
+          ),
+          buscarTudo<Cliente>(c.from('clientes').select('*').order('nome')),
+          buscarTudo<Lote>(c.from('lotes').select('*').order('data_entrada', { ascending: false })),
+          buscarTudo<Producao>(c.from('producao_ovos').select('*').order('data', { ascending: false })),
+          buscarTudo<EstoqueProduto>(c.from('estoque_produtos').select('*').order('nome')),
+          buscarTudo<EstoqueSaldo>(c.from('vw_estoque_saldo').select('*').order('nome')),
+          buscarTudo<EstoqueMov>(
+            c.from('estoque_mov').select('*').order('data', { ascending: false }).order('id', { ascending: false }),
+          ),
+          buscarTudo<Saude>(c.from('saude').select('*').order('data', { ascending: false })),
+        ]),
+      )
+      if (!montado.current || meu !== sequencia.current) return
       setBase({
-        lancamentos: (lanc.data ?? []) as Lancamento[],
-        clientes: (cli.data ?? []) as Cliente[],
-        lotes: (lot.data ?? []) as Lote[],
-        producao: (prod.data ?? []) as Producao[],
-        produtos: (prd.data ?? []) as EstoqueProduto[],
-        saldos: (sal.data ?? []) as EstoqueSaldo[],
-        movimentacoes: (mov.data ?? []) as EstoqueMov[],
-        saude: (sau.data ?? []) as Saude[],
+        lancamentos: lanc,
+        clientes: cli,
+        lotes: lot,
+        producao: prod,
+        produtos: prd,
+        saldos: sal,
+        movimentacoes: mov,
+        saude: sau,
       })
     } catch (e) {
-      if (montado.current) setErro(mensagemErro(e))
+      if (montado.current && meu === sequencia.current) setErro(mensagemErro(e))
     } finally {
-      if (montado.current) setCarregando(false)
+      if (montado.current && meu === sequencia.current) setCarregando(false)
     }
   }, [])
 
@@ -124,12 +183,17 @@ export function useDados(): Ctx {
    MANTÉM o formulário aberto (correção do §5.8 da análise). */
 
 export const gravar = {
-  async lancamento(dados: Partial<Lancamento>, id?: number) {
+  /** Devolve o id gravado — é ele que permite oferecer "Desfazer". */
+  async lancamento(dados: Partial<Lancamento>, id?: number): Promise<number | null> {
     const c = sb()
-    const r = id
-      ? await c.from('lancamentos').update(dados).eq('id', id)
-      : await c.from('lancamentos').insert(dados)
+    if (id) {
+      const r = await c.from('lancamentos').update(dados).eq('id', id)
+      if (r.error) throw r.error
+      return id
+    }
+    const r = await c.from('lancamentos').insert(dados).select('id').single()
     if (r.error) throw r.error
+    return (r.data as { id: number } | null)?.id ?? null
   },
   async excluirLancamentos(ids: number[]) {
     const r = await sb().from('lancamentos').delete().in('id', ids)
@@ -151,7 +215,17 @@ export const gravar = {
     if (r.error) throw r.error
   },
 
-  /** §5.1: soma no dia em vez de criar um segundo registro. */
+  /**
+   * §5.1: soma no dia em vez de criar um segundo registro.
+   *
+   * A soma acontece DENTRO do banco (função `somar_producao`). Feita aqui no
+   * navegador — ler, somar em JavaScript e gravar — dois aparelhos registrando
+   * o mesmo dia ao mesmo tempo liam o mesmo valor e um sobrescrevia o outro:
+   * 12 + 8 terminava em 20 em vez de 40.
+   *
+   * Se a função ainda não existir no banco (instalação antiga que não rodou o
+   * 03_melhorias.sql), cai no caminho antigo para não travar o uso.
+   */
   async producao(data: string, quantidade: number, modo: 'somar' | 'substituir' = 'somar') {
     const c = sb()
     if (modo === 'substituir') {
@@ -159,6 +233,14 @@ export const gravar = {
       if (r.error) throw r.error
       return
     }
+
+    const rpc = await c.rpc('somar_producao', { p_data: data, p_quantidade: quantidade })
+    if (!rpc.error) return
+
+    const msg = String((rpc.error as { message?: string })?.message ?? '')
+    const faltaAFuncao = /somar_producao|does not exist|schema cache|404/i.test(msg)
+    if (!faltaAFuncao) throw rpc.error
+
     const atual = await c.from('producao_ovos').select('id,quantidade').eq('data', data).maybeSingle()
     if (atual.error) throw atual.error
     if (atual.data) {

@@ -250,13 +250,16 @@ export function GraficoCustoPreco({
 }: {
   dados: { mes: number; custoPorDuzia: number | null; precoMedio: number | null }[]
 }) {
-  // só meses com venda: sem dúzia vendida não existe custo por dúzia
+  /* Só meses com venda: sem dúzia vendida não existe custo por dúzia.
+     O valor ausente vira `null`, NÃO zero — com zero a barra desenhava
+     "R$ 0,00 por dúzia" para um mês em que o custo simplesmente não é
+     calculável, o que é uma informação falsa. */
   const d = dados
     .filter((x) => x.custoPorDuzia != null || x.precoMedio != null)
     .map((x) => ({
       rotulo: MESES_CURTO[x.mes - 1],
-      custoPorDuzia: x.custoPorDuzia ?? 0,
-      precoMedio: x.precoMedio ?? 0,
+      custoPorDuzia: x.custoPorDuzia,
+      precoMedio: x.precoMedio,
     }))
 
   return (
@@ -288,7 +291,7 @@ export function GraficoCustoPreco({
                   <span className="h-2 w-2 rounded-sm" style={{ background: p.color }} />
                   {p.dataKey === 'precoMedio' ? 'Preço' : 'Custo'}
                   <span className="ml-auto tabular text-ink">
-                    {dinheiro(Number(p.value))}/dz
+                    {p.value == null ? 'sem cálculo' : `${dinheiro(Number(p.value))}/dz`}
                   </span>
                 </p>
               ))}

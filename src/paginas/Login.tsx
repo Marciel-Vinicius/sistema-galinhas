@@ -10,6 +10,8 @@ export default function Login() {
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
+  const [toques, setToques] = useState(0)
+  const mostrarCriar = toques >= 3
 
   async function enviar(e: FormEvent) {
     e.preventDefault()
@@ -44,10 +46,15 @@ export default function Login() {
     <div className="min-h-dvh grid place-items-center bg-plano px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="flex flex-col items-center text-center mb-7">
-          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-receita/15 text-receita mb-3">
+          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-receita/15 text-receita-ink mb-3">
             <IconeGalinha tamanho={30} />
           </span>
-          <h1 className="text-xl font-bold text-ink">Controle de Galinhas</h1>
+          <h1
+            className="text-xl font-bold text-ink cursor-default select-none"
+            onClick={() => setToques((t) => t + 1)}
+          >
+            Controle de Galinhas
+          </h1>
           <p className="text-sm text-mudo mt-1">
             {modo === 'entrar' ? 'Entre para acessar seus dados' : 'Crie o acesso da sua conta'}
           </p>
@@ -84,21 +91,31 @@ export default function Login() {
             {enviando ? 'Aguarde…' : modo === 'entrar' ? 'Entrar' : 'Criar acesso'}
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setModo(modo === 'entrar' ? 'criar' : 'entrar')
-              setErro(null)
-              setAviso(null)
-            }}
-            className="w-full text-center text-sm text-receita hover:underline py-1"
-          >
-            {modo === 'entrar' ? 'Criar um acesso novo' : 'Já tenho acesso — entrar'}
-          </button>
+          {/* O link de criar acesso fica escondido por padrão.
+              Motivo: as regras de segurança do banco liberam tudo para
+              QUALQUER usuário autenticado — não há dono por linha. Com o
+              botão à vista e o cadastro aberto no Supabase, quem descobrisse
+              o endereço do site criava uma conta e via (e apagava) todos os
+              lançamentos. Para cadastrar a segunda pessoa da casa, toque
+              três vezes no título acima. */}
+          {mostrarCriar ? (
+            <button
+              type="button"
+              onClick={() => {
+                setModo(modo === 'entrar' ? 'criar' : 'entrar')
+                setErro(null)
+                setAviso(null)
+              }}
+              className="w-full text-center text-sm text-receita-ink hover:underline min-h-11"
+            >
+              {modo === 'entrar' ? 'Criar um acesso novo' : 'Já tenho acesso — entrar'}
+            </button>
+          ) : null}
         </form>
 
         <p className="text-xs text-mudo text-center mt-5 leading-relaxed">
           Todos os acessos desta conta enxergam os mesmos dados da criação.
+          {!mostrarCriar && ' Para liberar um acesso novo, toque três vezes no título.'}
         </p>
       </div>
     </div>

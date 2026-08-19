@@ -79,23 +79,93 @@ export function Lista({ children }: { children: ReactNode }) {
 export function ItemLista({
   aoClicar,
   selecionado,
+  selecionavel,
+  rotulo,
+  acoes,
   children,
 }: {
   aoClicar?: () => void
   selecionado?: boolean
+  /** Quando o clique alterna uma seleção — anuncia estado ao leitor de tela. */
+  selecionavel?: boolean
+  rotulo?: string
+  /**
+   * Botões próprios do item (editar, excluir, repetir). Ficam FORA do botão
+   * principal: um <button> dentro de outro é HTML inválido e deixava a área
+   * de toque imprevisível.
+   */
+  acoes?: ReactNode
   children: ReactNode
 }) {
-  const cls = classes(
-    'cartao w-full p-3.5 text-left transition-colors',
+  const borda = classes(
+    'cartao w-full text-left transition-colors',
     selecionado && 'border-receita bg-receita/5',
-    aoClicar && 'hover:border-borda-forte active:scale-[0.995]',
+    aoClicar && 'hover:border-borda-forte',
   )
+
+  if (acoes) {
+    return (
+      <div className={classes(borda, 'flex items-stretch')}>
+        {aoClicar ? (
+          <button
+            type="button"
+            onClick={aoClicar}
+            aria-pressed={selecionavel ? !!selecionado : undefined}
+            aria-label={rotulo}
+            className="min-w-0 grow p-3.5 text-left"
+          >
+            {children}
+          </button>
+        ) : (
+          <div className="min-w-0 grow p-3.5">{children}</div>
+        )}
+        <div className="flex shrink-0 items-center gap-0.5 pr-1.5">{acoes}</div>
+      </div>
+    )
+  }
+
   return aoClicar ? (
-    <button type="button" onClick={aoClicar} className={cls}>
+    <button
+      type="button"
+      onClick={aoClicar}
+      aria-pressed={selecionavel ? !!selecionado : undefined}
+      aria-label={rotulo}
+      className={classes(borda, 'p-3.5 active:scale-[0.995]')}
+    >
       {children}
     </button>
   ) : (
-    <div className={cls}>{children}</div>
+    <div className={classes(borda, 'p-3.5')}>{children}</div>
+  )
+}
+
+/** Botão de ícone com área de toque de 44px, para usar dentro de `acoes`. */
+export function BotaoIcone({
+  aoClicar,
+  rotulo,
+  tom = 'neutro',
+  children,
+}: {
+  aoClicar: () => void
+  rotulo: string
+  tom?: 'neutro' | 'perigo'
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      onClick={aoClicar}
+      aria-label={rotulo}
+      title={rotulo}
+      className={classes(
+        'grid h-11 w-11 shrink-0 place-items-center rounded-lg',
+        tom === 'perigo'
+          ? 'text-mudo hover:bg-critico/15 hover:text-critico-ink'
+          : 'text-mudo hover:bg-elevado hover:text-ink',
+      )}
+    >
+      {children}
+    </button>
   )
 }
 

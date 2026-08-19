@@ -1,7 +1,17 @@
 import { useMemo, useState } from 'react'
 import { gravar, useDados } from '../lib/dados'
 import { mensagemErro } from '../lib/supabase'
-import { classes, dataBR, dataValida, dinheiro, hojeISO, numero, paraNumero } from '../lib/formato'
+import {
+  classes,
+  dataBR,
+  dataNoFuturo,
+  dataValida,
+  dinheiro,
+  hojeISO,
+  numero,
+  paraCampoMoeda,
+  paraNumero,
+} from '../lib/formato'
 import type { Lote, StatusLote } from '../lib/tipos'
 import { CartaoMetrica, ItemLista, Lista, Tabela } from '../componentes/Cartoes'
 import {
@@ -9,6 +19,7 @@ import {
   Aviso,
   BotaoFlutuante,
   Cabecalho,
+  CampoNumero,
   Modal,
   Selecao,
   Selo,
@@ -229,18 +240,21 @@ function FormLote({
   // §5.4: campo de data nativo — é impossível gravar "02/02/2026" como texto
   const [entrada, setEntrada] = useState(inicial?.data_entrada ?? hojeISO())
   const [status, setStatus] = useState<StatusLote>(inicial?.status ?? 'Ativa')
-  const [custo, setCusto] = useState(inicial?.custo_unitario != null ? String(inicial.custo_unitario) : '')
+  // paraCampoMoeda, não String(): String(21.5) = "21.5" e ao salvar virava 215
+  const [custo, setCusto] = useState(paraCampoMoeda(inicial?.custo_unitario))
   const [obs, setObs] = useState(inicial?.observacoes ?? '')
   const [erros, setErros] = useState<Record<string, string>>({})
   const [erroGeral, setErroGeral] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
 
   async function salvar() {
+    if (salvando) return
     const e: Record<string, string> = {}
     if (!nome.trim()) e.nome = 'Dê um nome ao lote.'
     const q = paraNumero(qtd)
     if (q == null || q < 0 || !Number.isInteger(q)) e.qtd = 'Informe a quantidade de aves.'
     if (!dataValida(entrada)) e.entrada = 'Informe uma data válida.'
+    else if (dataNoFuturo(entrada)) e.entrada = 'A data não pode ser no futuro.'
     const c = paraNumero(custo)
     if (custo.trim() && (c == null || c < 0)) e.custo = 'Custo inválido.'
     setErros(e)
@@ -311,6 +325,7 @@ function FormLote({
           <Texto
             rotulo="Data de entrada"
             type="date"
+            max={hojeISO()}
             value={entrada}
             onChange={(e) => setEntrada(e.target.value)}
             erro={erros.entrada}
@@ -323,11 +338,12 @@ function FormLote({
             opcoes={STATUS}
           />
         </div>
-        <Texto
+        <CampoNumero
           rotulo="Custo por ave"
-          inputMode="decimal"
-          value={custo}
-          onChange={(e) => setCusto(e.target.value)}
+          valor={custo}
+          aoMudar={setCusto}
+          moeda
+          prefixo="R$"
           placeholder="21,00"
           erro={erros.custo}
           dica={total > 0 ? `Investimento no lote: ${dinheiro(total)}` : undefined}

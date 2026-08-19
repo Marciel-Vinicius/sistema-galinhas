@@ -60,3 +60,8 @@ export const IconeFiltro = base('M22 3H2l8 9.5V19l4 2v-8.5L22 3Z')
 export const IconeBusca = base('M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.3-4.3')
 export const IconeAtualizar = base('M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.5 6.2L3 16M3 21v-5h5')
 export const IconeCalendario = base('M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z')
+export const IconeRepetir = base('M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3')
+export const IconeWhats = base(
+  'M3 21l1.7-5A8.5 8.5 0 1 1 8 19.3L3 21ZM8.8 8.2c.2-.5.4-.5.6-.5h.5c.2 0 .4 0 .6.5l.7 1.6c.1.3 0 .5-.1.7l-.4.5c-.2.2-.3.4-.1.7a6 6 0 0 0 2.7 2.4c.3.1.5.1.7-.1l.5-.6c.2-.2.4-.2.6-.1l1.6.8c.2.1.4.2.4.4v.4c0 .5-.5 1.3-1.4 1.5-1.6.3-3.6-.8-5.1-2.3-1.5-1.5-2.6-3.5-2.3-5.1.1-.5.4-.8.5-.8Z',
+)
+export const IconeCarrinho = base('M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.6L21 8H6M10 21h.01M18 21h.01')

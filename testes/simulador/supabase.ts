@@ -35,14 +35,8 @@ const lotes: Linha[] = [
   { id: 1, nome: 'poedeira', raca: 'poedeira', quantidade: 21, data_entrada: '2026-02-02', status: 'Ativa', custo_unitario: 21, observacoes: null },
 ]
 
-// produção com um dia que teria duplicado no sistema antigo
-const producao: Linha[] = Array.from({ length: 26 }, (_, i) => ({
-  id: i + 1,
-  data: dias(-i),
-  quantidade: [9, 11, 12, 10, 8, 13, 12, 11, 10, 12][i % 10],
-  lote_id: 1,
-  observacoes: i === 3 ? 'dois ovos quebrados' : null,
-}))
+// Estado REAL do usuário: nenhuma coleta registrada — os ovos saem das vendas
+const producao: Linha[] = []
 
 const produtos: Linha[] = [
   { id: 1, nome: 'Milho', categoria: 'Ração', unidade: 'kg', estoque_minimo: 20 },
@@ -53,6 +47,8 @@ const produtos: Linha[] = [
 const movimentacoes: Linha[] = [
   { id: 1, produto_id: 1, data: '2026-08-01', tipo: 'Entrada', quantidade: 100, custo_unitario: 2, lancamento_id: null, observacoes: null },
   { id: 2, produto_id: 1, data: '2026-08-12', tipo: 'Saída', quantidade: 88, custo_unitario: null, lancamento_id: null, observacoes: 'consumo' },
+  { id: 5, produto_id: 2, data: '2026-07-25', tipo: 'Saída', quantidade: 12, custo_unitario: null, lancamento_id: null, observacoes: 'consumo' },
+  { id: 6, produto_id: 2, data: '2026-08-14', tipo: 'Saída', quantidade: 14, custo_unitario: null, lancamento_id: null, observacoes: 'consumo' },
   { id: 3, produto_id: 2, data: '2026-08-07', tipo: 'Entrada', quantidade: 40, custo_unitario: 3.3, lancamento_id: null, observacoes: null },
   { id: 4, produto_id: 3, data: '2026-07-20', tipo: 'Entrada', quantidade: 50, custo_unitario: 0.9, lancamento_id: null, observacoes: null },
 ]
@@ -105,11 +101,23 @@ class Consulta {
     this.linhas = this.linhas.filter((l) => vs.includes(l[col]))
     return this
   }
+  /** O app agora lê de mil em mil para não ser cortado nas 1000 linhas. */
+  range(de: number, ate: number) {
+    const fatia = this.aplicar().slice(de, ate + 1)
+    return Promise.resolve({ data: fatia, error: null })
+  }
+  single() {
+    return Promise.resolve({ data: { id: 1 }, error: null })
+  }
   maybeSingle() {
     return Promise.resolve({ data: this.aplicar()[0] ?? null, error: null })
   }
   insert() {
-    return Promise.resolve({ data: null, error: null })
+    return {
+      select: () => ({ single: () => Promise.resolve({ data: { id: 1 }, error: null }) }),
+      then: (r: (v: { data: null; error: null }) => unknown) =>
+        Promise.resolve({ data: null, error: null }).then(r),
+    }
   }
   update() {
     return Promise.resolve({ data: null, error: null })
@@ -145,10 +153,11 @@ const sessaoFalsa = {
 export function sb() {
   return {
     from: (t: string) => new Consulta(t),
+    rpc: () => Promise.resolve({ data: null, error: null }),
     auth: {
       getSession: () => Promise.resolve({ data: { session: sessaoFalsa }, error: null }),
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
-      signOut: () => Promise.resolve({ error: null }),
+      signOut: (_o?: unknown) => Promise.resolve({ error: null }),
       signInWithPassword: () => Promise.resolve({ data: {}, error: null }),
       signUp: () => Promise.resolve({ data: {}, error: null }),
     },
@@ -172,4 +181,6 @@ export function normalizarUrl(bruta: string): string {
   }
 }
 export const mensagemErro = (e: unknown) => (e as { message?: string })?.message ?? String(e)
+export const limparCredenciais = () => {}
+export const credenciaisFixas = () => true
 export const HOJE = hoje()

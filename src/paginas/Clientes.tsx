@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { gravar, useDados } from '../lib/dados'
 import { mensagemErro } from '../lib/supabase'
-import { dataBR, dinheiro, numero } from '../lib/formato'
+import { dataBR, dinheiro, numero, telefoneWhatsApp } from '../lib/formato'
 import type { Cliente } from '../lib/tipos'
-import { ItemLista, Lista } from '../componentes/Cartoes'
+import { precoPorCliente } from '../lib/calculos'
+import { BotaoIcone, ItemLista, Lista } from '../componentes/Cartoes'
 import {
   AreaTexto,
   Aviso,
@@ -16,7 +17,13 @@ import {
   useToast,
   Vazio,
 } from '../componentes/UI'
-import { IconeLapis, IconeLixeira, IconeMais, IconeVoltar } from '../componentes/Icones'
+import {
+  IconeLapis,
+  IconeLixeira,
+  IconeMais,
+  IconeVoltar,
+  IconeWhats,
+} from '../componentes/Icones'
 
 export default function Clientes() {
   const { clientes, lancamentos, recarregar } = useDados()
@@ -43,6 +50,8 @@ export default function Clientes() {
     }
     return m
   }, [lancamentos])
+
+  const precos = useMemo(() => precoPorCliente(lancamentos), [lancamentos])
 
   const filtrados = useMemo(() => {
     const q = busca.trim().toLowerCase()
@@ -79,7 +88,7 @@ export default function Clientes() {
       <>
         <button
           onClick={() => setSelecionado(null)}
-          className="flex items-center gap-1 text-sm text-receita mb-3 hover:underline"
+          className="flex items-center gap-1 text-sm text-receita-ink mb-3 min-h-11 hover:underline"
         >
           <IconeVoltar tamanho={16} /> Clientes
         </button>
@@ -98,7 +107,11 @@ export default function Clientes() {
                 <IconeLapis tamanho={16} />
                 <span className="hidden sm:inline">Editar</span>
               </button>
-              <button className="btn btn-perigo" onClick={() => void excluir(selecionado)}>
+              <button
+                className="btn btn-perigo"
+                onClick={() => void excluir(selecionado)}
+                aria-label="Excluir cliente"
+              >
                 <IconeLixeira tamanho={16} />
               </button>
             </>
@@ -139,6 +152,27 @@ export default function Clientes() {
             </p>
           </div>
         </div>
+
+        {(() => {
+          const fone = telefoneWhatsApp(selecionado.telefone)
+          const aberto = h?.aberto ?? 0
+          if (!fone) return null
+          const texto =
+            aberto > 0
+              ? `Olá, ${selecionado.nome}! Passando para lembrar do saldo em aberto de ${dinheiro(aberto)} referente aos ovos. Obrigado!`
+              : `Olá, ${selecionado.nome}! Tudo certo por aí? Chegaram ovos frescos.`
+          return (
+            <a
+              href={`https://wa.me/${fone}?text=${encodeURIComponent(texto)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-ok w-full mb-4"
+            >
+              <IconeWhats tamanho={17} />
+              {aberto > 0 ? 'Cobrar no WhatsApp' : 'Falar no WhatsApp'}
+            </a>
+          )
+        })()}
 
         <h2 className="font-semibold text-ink mb-2">Histórico de compras</h2>
         {!h || h.itens.length === 0 ? (
@@ -240,12 +274,35 @@ export default function Clientes() {
           {filtrados.map((c) => {
             const h = historico.get(c.id)
             return (
-              <ItemLista key={c.id} aoClicar={() => setSelecionado(c)}>
+              <ItemLista
+                key={c.id}
+                aoClicar={() => setSelecionado(c)}
+                rotulo={`Abrir ${c.nome}`}
+                acoes={
+                  telefoneWhatsApp(c.telefone) ? (
+                    <BotaoIcone
+                      rotulo={`Falar com ${c.nome} no WhatsApp`}
+                      aoClicar={() =>
+                        window.open(
+                          `https://wa.me/${telefoneWhatsApp(c.telefone)}`,
+                          '_blank',
+                          'noopener,noreferrer',
+                        )
+                      }
+                    >
+                      <IconeWhats tamanho={17} />
+                    </BotaoIcone>
+                  ) : undefined
+                }
+              >
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-semibold text-ink truncate">{c.nome}</p>
                     <p className="text-xs text-mudo mt-0.5 truncate">
-                      {c.telefone || 'sem telefone'}
+                      {(() => {
+                        const pr = precos.get(c.id)
+                        return pr ? `${dinheiro(pr.precoPorDuzia)}/dz` : c.telefone || 'sem telefone'
+                      })()}
                       {h ? ` · ${h.itens.length} ${h.itens.length === 1 ? 'compra' : 'compras'}` : ''}
                     </p>
                   </div>
@@ -307,16 +364,23 @@ function FormCliente({
   const [end, setEnd] = useState(inicial?.endereco ?? '')
   const [obs, setObs] = useState(inicial?.observacoes ?? '')
   const [erro, setErro] = useState<string | null>(null)
-  const [erroNome, setErroNome] = useState<string | null>(null)
+  const [erros, setErros] = useState<Record<string, string>>({})
   const [salvando, setSalvando] = useState(false)
 
   async function salvar() {
+    if (salvando) return
     setErro(null)
-    if (!nome.trim()) {
-      setErroNome('Informe o nome.')
-      return
-    }
-    setErroNome(null)
+    // O Modal não é um <form>, então type="email" nunca era validado pelo
+    // navegador: "joao" era salvo como e-mail sem qualquer reclamação.
+    const e: Record<string, string> = {}
+    if (!nome.trim()) e.nome = 'Informe o nome.'
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()))
+      e.email = 'E-mail inválido.'
+    const digitos = tel.replace(/\D/g, '')
+    if (tel.trim() && (digitos.length < 10 || digitos.length > 13))
+      e.tel = 'Telefone incompleto. Use DDD + número.'
+    setErros(e)
+    if (Object.keys(e).length) return
     setSalvando(true)
     try {
       await gravar.cliente(
@@ -355,24 +419,41 @@ function FormCliente({
     >
       <div className="space-y-4">
         {erro && <Aviso tom="erro">{erro}</Aviso>}
-        <Texto rotulo="Nome" value={nome} onChange={(e) => setNome(e.target.value)} erro={erroNome} obrigatorio />
+        <Texto
+          rotulo="Nome"
+          value={nome}
+          onChange={(e) => setNome(e.target.value)}
+          erro={erros.nome}
+          autoComplete="name"
+          obrigatorio
+        />
         <Texto
           rotulo="Telefone"
           type="tel"
           inputMode="tel"
+          autoComplete="tel"
           value={tel}
           onChange={(e) => setTel(e.target.value)}
           placeholder="(00) 90000-0000"
+          erro={erros.tel}
+          dica="Com DDD, o botão do WhatsApp aparece na ficha do cliente."
         />
         <Texto
           rotulo="E-mail"
           type="email"
           inputMode="email"
+          autoComplete="email"
           autoCapitalize="none"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
+          erro={erros.email}
         />
-        <Texto rotulo="Endereço" value={end} onChange={(e) => setEnd(e.target.value)} />
+        <Texto
+          rotulo="Endereço"
+          value={end}
+          autoComplete="street-address"
+          onChange={(e) => setEnd(e.target.value)}
+        />
         <AreaTexto rotulo="Observações" value={obs} onChange={(e) => setObs(e.target.value)} />
       </div>
     </Modal>
