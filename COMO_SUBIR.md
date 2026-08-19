@@ -1,112 +1,208 @@
-# O que fazer agora — passo a passo
+# Passo a passo — subir para o Git e colocar no ar
 
-Tudo já está alterado na sua pasta. Faltam três coisas, nesta ordem.
+Tudo já está alterado na sua pasta. São **3 etapas**, nesta ordem.
+Tempo total: uns 10 minutos.
 
----
+- **Etapa 1** — banco de dados (Supabase) · 2 min
+- **Etapa 2** — Git / GitHub · 3 min
+- **Etapa 3** — o site no ar (Cloudflare) · 3 min
+- **Etapa 4** — conferir que o bug foi embora · 1 min
 
-## 1. Rodar o arquivo novo no Supabase (2 min)
-
-Este passo é o único que mexe no banco. **Ele não apaga nada** e pode ser
-executado quantas vezes você quiser.
-
-1. Abra **https://supabase.com**, entre no projeto `galinhas`.
-2. Menu da esquerda → **SQL Editor** → **New query**.
-3. Abra o arquivo `SistemaGalinhas-Web/codigo-fonte/supabase/03_melhorias.sql`
-   com o Bloco de Notas, copie **tudo** e cole na caixa.
-4. Clique em **Run**.
-5. Deve aparecer *Success*.
-
-> ⚠️ **Não rode o `01_schema.sql` de novo.** Ele começa apagando todas as
-> tabelas — serve só para instalar do zero.
-
-Enquanto estiver no painel, confira também:
-**Authentication → Sign In / Providers → "Allow new users to sign up"**
-precisa estar **desligado**.
+> **Nada aqui apaga dados.** Se algo der errado, o final deste arquivo tem como
+> voltar atrás.
 
 ---
 
-## 2. Subir para o GitHub (1 min)
+# Etapa 1 — Banco de dados (Supabase)
 
-Abra o **Prompt de Comando** (tecla Windows, digite `cmd`, Enter) e cole os
-comandos abaixo, um de cada vez:
+É a única etapa que mexe no banco. O arquivo **não apaga nada** e pode ser
+rodado quantas vezes você quiser.
+
+1. Abra **https://supabase.com/dashboard** e entre no projeto `galinhas`.
+   - Se aparecer que o projeto está **pausado**, clique em **Restore** e espere
+     2 minutos.
+2. Menu da esquerda → **SQL Editor** → botão **New query**.
+3. Abra o arquivo abaixo no Bloco de Notas, selecione tudo (Ctrl+A), copie
+   (Ctrl+C) e cole na caixa do navegador:
+
+   ```
+   GALINHAS\SistemaGalinhas-Web\codigo-fonte\supabase\03_melhorias.sql
+   ```
+
+4. Clique em **Run** (ou Ctrl+Enter). Tem que aparecer **Success**.
+
+5. Ainda no Supabase, confira uma configuração de segurança:
+   **Authentication** → **Sign In / Providers** →
+   a opção **"Allow new users to sign up"** precisa estar **DESLIGADA**.
+
+> ⚠️ **Não rode o `01_schema.sql`.** Ele começa apagando todas as tabelas —
+> serve só para instalar do zero, num banco novo.
+
+### O que este arquivo instala
+
+- a soma da coleta de ovos **dentro do banco** (dois aparelhos registrando o
+  mesmo dia deixavam de somar: 12 + 8 terminava em 20 em vez de 40);
+- os índices que faltavam nas colunas que o sistema ordena a cada abertura;
+- a recusa de datas no futuro (2027 digitado no lugar de 2026);
+- custo obrigatório na entrada de estoque.
+
+Se você pular esta etapa o sistema continua funcionando — a soma de ovos volta
+ao jeito antigo, e é só isso.
+
+---
+
+# Etapa 2 — Git / GitHub
+
+Abra o **Prompt de Comando**: tecla **Windows**, digite `cmd`, **Enter**.
+
+Cole os comandos abaixo **um por vez**, dando Enter em cada:
+
+### 2.1 Entrar na pasta
 
 ```
-cd "C:\Users\marciel\Desktop\GALINHAS\SistemaGalinhas-Web\codigo-fonte"
+cd /d "C:\Users\marciel\Desktop\GALINHAS\SistemaGalinhas-Web\codigo-fonte"
 ```
 
-```
-git add -A
-```
-
-```
-git commit -m "Corrige o valor multiplicado por 100 e melhora o sistema"
-```
-
-```
-git push
-```
-
-Se o `git push` pedir usuário e senha, use seu usuário do GitHub e um
-**token** no lugar da senha (GitHub → Settings → Developer settings →
-Personal access tokens).
-
-### Antes de dar o push, se quiser conferir o que mudou
+### 2.2 Ver o que mudou (opcional, só para conferir)
 
 ```
 git status
 ```
 
+Deve listar os arquivos alterados em `src/`, mais `supabase/03_melhorias.sql`,
+`vite.config.ts`, `testes/` e os `.md`.
+
+### 2.3 Marcar tudo
+
 ```
-git diff --stat
+git add -A
 ```
+
+### 2.4 Gravar o commit
+
+```
+git commit -m "Corrige valor multiplicado por 100 e melhora o sistema"
+```
+
+### 2.5 Enviar para o GitHub
+
+```
+git push
+```
+
+**Se pedir usuário e senha:**
+
+- Normalmente abre uma janela do navegador pedindo para autorizar o GitHub —
+  basta clicar em autorizar.
+- Se pedir no próprio Prompt: o usuário é o seu do GitHub e a **senha é um
+  token**, não a senha da conta. Crie em
+  GitHub → **Settings** → **Developer settings** → **Personal access tokens** →
+  **Tokens (classic)** → **Generate new token**, marque **repo**, copie o
+  token e cole no lugar da senha (não aparece nada na tela enquanto cola —
+  é normal).
+
+### 2.6 Conferir
+
+```
+git log --oneline -3
+```
+
+O commit novo deve aparecer no topo. Pronto, o código está salvo no GitHub.
 
 ---
 
-## 3. Publicar o site
+# Etapa 3 — Colocar o site no ar (Cloudflare)
 
-**Depende de como o seu site foi publicado:**
+O seu site hoje atende em:
+**https://galinhas.marcielviniciusdelara.workers.dev**
 
-### Se o Cloudflare está ligado ao GitHub
+O endereço termina em **`.workers.dev`**, o que indica que ele foi publicado
+**enviando a pasta** (e não conectado ao GitHub). Nesse caso, **o `git push` da
+etapa 2 NÃO republica o site** — é preciso enviar a pasta de novo.
 
-Não precisa fazer mais nada. O `git push` do passo 2 já republica o site
-sozinho, em 1 ou 2 minutos. Confira em **Cloudflare → Workers & Pages →
-galinhas → Deployments**.
+## 3.1 (opcional) Limpar sobras das versões anteriores
 
-### Se você publicou arrastando a pasta
+Na pasta `site-publicar\assets` sobraram **33 arquivos** das duas versões
+anteriores. Eles **não atrapalham** — ninguém aponta para eles. Se quiser
+deixar limpo, dê **dois cliques** em:
 
-1. A pasta **`site-publicar`** já está atualizada, com o seu `config.js`
-   intacto (endereço e chave do Supabase preservados).
-2. Cloudflare → **Workers & Pages** → projeto `galinhas` →
-   **Create deployment** → arraste a pasta `site-publicar` inteira.
+```
+GALINHAS\SistemaGalinhas-Web\site-publicar\limpar-versoes-antigas.bat
+```
 
-> **Limpeza opcional:** dentro de `site-publicar/assets` sobraram arquivos das
-> versões anteriores. Eles não atrapalham (ninguém aponta para eles), mas se
-> quiser deixar limpo, apague a pasta `site-publicar/assets` antes de arrastar
-> — os arquivos novos já estão todos lá.
+Ele lista quantos vai apagar, pede confirmação (**S** para sim) e não toca em
+nada da versão nova nem no seu `config.js`.
+
+## 3.2 Enviar a pasta
+
+1. Acesse **https://dash.cloudflare.com**.
+2. Menu → **Workers & Pages**.
+3. Clique no projeto **`galinhas`** (o que responde em
+   `galinhas.marcielviniciusdelara.workers.dev`).
+4. Procure o botão de novo envio — depende da tela em que você caiu, o nome é
+   um destes: **Create deployment**, **Upload assets**, **Deployments → Upload
+   new version** ou **Upload**.
+5. **Arraste a pasta `site-publicar` inteira** para a área indicada.
+6. Confirme o envio (**Deploy** / **Save and deploy**).
+
+Em menos de um minuto o endereço já está com a versão nova.
+
+> **Importante:** o `config.js` que está na pasta é o **seu**, já com o endereço
+> e a chave do Supabase preenchidos. Eu não toquei nele. Não precisa editar nada.
+
+## 3.3 Se, em vez disso, o Cloudflare estiver ligado ao GitHub
+
+Você descobre assim: no projeto `galinhas`, se existir uma aba ou seção
+**Settings → Build** / **Builds & deployments** apontando para o repositório
+`Marciel-Vinicius/sistema-galinhas`, então ele é ligado ao Git.
+
+Nesse caso **não faça a 3.2**: o `git push` da etapa 2 já disparou a
+republicação sozinha. Acompanhe em **Deployments** — em 1 ou 2 minutos aparece
+o deploy novo como **Success**.
 
 ---
 
-## 4. Conferir que o bug foi embora
+# Etapa 4 — Conferir que o bug foi embora
 
-No celular ou no computador, com o site já atualizado:
+No celular ou no computador:
 
-1. Puxe a tela para baixo para recarregar (ou feche e abra o aplicativo).
-2. **Lançamentos → Novo → Entrou (Receita) → Venda de ovos.**
+1. **Feche o aplicativo/aba por completo e abra de novo.** Isso é necessário:
+   o aplicativo guarda a versão antiga para funcionar rápido.
+2. **Lançamentos** → **Novo** → **Entrou (Receita)** → categoria
+   **Venda de ovos**.
 3. Quantidade **1**, unidade **dúzia**, Valor unit. **8**.
-4. O campo **Valor total** tem que mostrar **R$ 8,00** — e logo abaixo dele,
-   em cinza, "= R$ 8,00".
+4. O campo **Valor total** tem que mostrar **R$ 8,00** — e logo abaixo dele, em
+   cinza claro, **"= R$ 8,00"**.
 
-Se ainda aparecer R$ 800,00, o navegador está com a versão antiga em cache:
-feche o aplicativo por completo e abra de novo.
+Se ainda aparecer **R$ 800,00**, é cache: no celular, feche o app pela lista de
+apps recentes e abra de novo; no computador, **Ctrl+Shift+R**.
+
+### Vale olhar também
+
+- **Painel** — os cartões agora mostram a comparação com o mês passado
+  ("−34% vs julho"), e os atalhos **Vender de novo** aparecem se houver vendas
+  repetidas nos últimos 60 dias.
+- **Lançamentos** — cada linha tem o botão **⟳** para repetir a venda com a
+  data de hoje.
+- **Estoque** — aviso de quantos dias o produto ainda dá, com a data em que
+  acaba.
 
 ---
 
-## Se algo der errado
+# Se algo der errado
 
-Nada aqui apaga dados. Para voltar o código ao que era antes:
+## O site quebrou / ficou estranho
+
+Volte ao deploy anterior: Cloudflare → projeto `galinhas` → **Deployments** →
+no deploy antigo, **Rollback** (ou **Retry deployment** naquele).
+Os dados não são afetados — eles ficam no Supabase.
+
+## Quero desfazer as mudanças no código
+
+No Prompt de Comando:
 
 ```
-cd "C:\Users\marciel\Desktop\GALINHAS\SistemaGalinhas-Web\codigo-fonte"
+cd /d "C:\Users\marciel\Desktop\GALINHAS\SistemaGalinhas-Web\codigo-fonte"
 ```
 
 ```
@@ -117,6 +213,17 @@ git log --oneline -5
 git revert HEAD
 ```
 
-O `revert` cria um commit desfazendo as mudanças, sem apagar o histórico.
-As alterações do banco (passo 1) podem ficar como estão — elas não atrapalham
-a versão antiga do sistema.
+O `revert` cria um commit novo desfazendo as alterações, sem apagar o
+histórico. Depois `git push` de novo.
+
+As mudanças do banco (etapa 1) podem ficar como estão — elas não incomodam a
+versão antiga do sistema.
+
+## Ainda não deu commit e quero descartar tudo
+
+```
+git checkout -- .
+```
+
+⚠️ Isto joga fora **todas** as alterações que estão na pasta e volta ao último
+commit. Só use se quiser realmente perder o que foi feito.
